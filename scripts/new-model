@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Create models/<slug>/ from templates/model/.
+set -euo pipefail
+: "${LAB_ROOT:?run this through mise: mise run new -- <slug>}"
+slug=${1:?usage: mise run new -- <slug>   (e.g. deepseek-v4.1-flash-1017)}
+
+if ! [[ "$slug" =~ ^[a-z0-9][a-z0-9._-]*$ ]]; then
+  echo "slug must be lowercase letters, digits, dots, dashes or underscores: $slug" >&2
+  exit 2
+fi
+dest="$LAB_ROOT/models/$slug"
+[ -e "$dest" ] && { echo "already exists: $dest" >&2; exit 1; }
+
+cp -r "$LAB_ROOT/templates/model" "$dest"
+box=${LAB_BOX:-$(hostname -s)}
+today=$(date +%F)
+for f in "$dest"/mise.toml "$dest"/PLAN.md "$dest"/THEORY.md; do
+  sed -i -e "s/__SLUG__/$slug/g" -e "s/__BOX__/$box/g" -e "s/__DATE__/$today/g" "$f"
+done
+mkdir -p "$dest"/{weights,engine,cache,logs}
+mise trust -q "$dest/mise.toml" 2>/dev/null || true
+
+echo "created models/$slug (box: $box)"
+echo "next: cd models/$slug, fill in the pins in mise.toml, then follow AGENTS.md"

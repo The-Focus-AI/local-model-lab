@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# First-time setup of this checkout on a machine: work out the memory cap for model runs from what
+# the machine actually has, and write it to boxes/<box>.env (read by mise as LAB_MEM_CAP_GIB).
+#
+#   cap = memory available with no model loaded  -  reserve
+#   reserve = the larger of 4 GiB and 5% of total
+#
+# Unified memory (Jetson, Spark, integrated GPUs): "available" is system MemAvailable.
+# Discrete GPU: "available" is the card's free memory as nvidia-smi reports it.
+# Re-run with --force after changing what else runs on the box.
+set -euo pipefail
+: "${LAB_ROOT:?run this through mise: mise run init}"
+box=${LAB_BOX:-$(hostname -s)}
+out="$LAB_ROOT/boxes/$box.env"
+force=no; [ "${1:-}" = "--force" ] && force=yes
+
+if [ -f "$out" ] && [ "$force" = no ]; then
+  echo "boxes/$box.env already exists:"; sed 's/^/  /' "$out"
+  echo "re-measure with: mise run init -- --force"
+  exit 0
+fi
+
+# The number is only right if no model is loaded.
+if command -v nvidia-smi >/dev/null; then
+  apps=$(nvidia-smi --query-compute-apps=pid,name,used_memory --format=csv,noheader 2>/dev/null || true)
+  if [ -n "$apps" ]; then
+    echo "a process is holding GPU memory; stop it first, then re-run:" >&2
+    echo "$apps" | sed 's/^/  /' >&2
+    exit 1
+  fi
+fi
+
+# Some drivers keep freed pages in a pool after a server stops, which makes memory look used.
+dropped=no
+if sudo -n true 2>/dev/null; then
+  sync; sudo -n sysctl -q -w vm.drop_caches=3 && dropped=yes
+  sleep 2
+fi
+
+kb() { awk -v k="$1:" '$1==k{print $2}' /proc/meminfo; }
+total_kb=$(kb MemTotal); avail_kb=$(kb MemAvailable)
+
+gpu_total_mib=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits 2>/dev/null | head -1 | tr -d ' ' || true)
+gpu_used_mib=$(nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits 2>/dev/null | head -1 | tr -d ' ' || true)
+
+if [[ "$gpu_total_mib" =~ ^[0-9]+$ ]] && [[ "$gpu_used_mib" =~ ^[0-9]+$ ]]; then
+  kind=discrete
+  total_gib=$(awk -v m="$gpu_total_mib" 'BEGIN{printf "%.1f", m/1024}')
+  avail_gib=$(awk -v t="$gpu_total_mib" -v u="$gpu_used_mib" 'BEGIN{printf "%.1f", (t-u)/1024}')
+else
+  kind=unified
+  total_gib=$(awk -v k="$total_kb" 'BEGIN{printf "%.1f", k/1048576}')
+  avail_gib=$(awk -v k="$avail_kb" 'BEGIN{printf "%.1f", k/1048576}')
+fi
+
+reserve_gib=$(awk -v t="$total_gib" 'BEGIN{r=t*0.05; if (r<4) r=4; printf "%.1f", r}')
+cap_gib=$(awk -v a="$avail_gib" -v r="$reserve_gib" 'BEGIN{c=int(a-r); print (c>0)?c:0}')
+if [ "$cap_gib" -le 0 ]; then
+  echo "computed cap is not positive (available $avail_gib GiB, reserve $reserve_gib GiB)" >&2
+  exit 1
+fi
+
+others=$(docker ps --format '{{.Names}}' 2>/dev/null | tr '\n' ' ' || true)
+
+cat > "$out" <<EOF
+# Written by \`mise run init\` on $(date +%F). Re-measure with: mise run init -- --force
+# cap = available with no model loaded ($avail_gib GiB) - reserve ($reserve_gib GiB), rounded down
+LAB_MEM_CAP_GIB=$cap_gib
+LAB_MEM_KIND=$kind
+LAB_MEM_TOTAL_GIB=$total_gib
+LAB_MEM_AVAILABLE_IDLE_GIB=$avail_gib
+LAB_MEM_RESERVE_GIB=$reserve_gib
+LAB_MEM_MEASURED=$(date +%F)
+LAB_MEM_CACHES_DROPPED=$dropped
+LAB_MEM_OTHER_CONTAINERS="${others% }"
+EOF
+
+echo "box $box: $kind memory, $total_gib GiB total, $avail_gib GiB available with no model loaded"
+echo "memory cap for model runs: $cap_gib GiB  (written to boxes/$box.env)"
+[ "$dropped" = no ] && echo "note: could not drop caches (no passwordless sudo); if a model server was stopped recently the number may be low"
+[ -f "$LAB_ROOT/boxes/$box.md" ] || echo "next: boxes/$box.md does not exist yet; create it (see AGENTS.md) before computing ceilings"
+exit 0

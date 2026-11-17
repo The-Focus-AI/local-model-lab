@@ -1,0 +1,35 @@
+# Everything heavy or machine-local stays out of git. What is tracked is the recipe:
+# pins (mise.toml), configs, the ledger, PLAN.md and THEORY.md.
+
+# Per-model payloads: weights, engine checkouts/venvs/builds, every cache, logs
+models/*/weights/
+models/*/engine/
+models/*/cache/
+models/*/logs/
+models/*/tmp/
+models/*/runs-*.log
+models/*/queue.log
+
+# Weight files, wherever they end up
+*.safetensors
+*.gguf
+*.bin
+*.pt
+*.pth
+*.onnx
+*.engine
+*.npz
+
+# Reference clones and scratch
+.registry/
+.skill-update.*/
+
+# Machine-local settings and secrets
+mise.local.toml
+.env
+.env.*
+*.token
+.secrets/
+
+__pycache__/
+*.pyc

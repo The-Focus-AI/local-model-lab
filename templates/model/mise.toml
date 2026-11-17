@@ -1,0 +1,52 @@
+# models/__SLUG__: pins and environment for this model. Created __DATE__ on box "__BOX__".
+# This file is the tracked record of what was downloaded. Weights, engine and caches are not in git.
+
+[env]
+MODEL_SLUG = "__SLUG__"
+MODEL_DIR = "{{config_root}}"
+
+# ---- pins: fill these in, and change them only as a logged experiment ----
+WEIGHTS_REPO = ""        # Hugging Face repo, e.g. "org/model-quant"
+WEIGHTS_REV = ""         # full 40-character commit, never "main"
+ENGINE = ""              # vllm | sglang | llama.cpp | tabbyapi | ...
+ENGINE_REF = ""          # source commit, package version, or image@sha256:digest
+SERVED_NAME = "__SLUG__"
+PORT = "8000"
+
+# ---- everything this model downloads or generates stays under this directory ----
+WEIGHTS_DIR = "{{config_root}}/weights"
+ENGINE_DIR = "{{config_root}}/engine"
+HF_HOME = "{{config_root}}/cache/hf"
+HF_HUB_CACHE = "{{config_root}}/cache/hf/hub"
+XDG_CACHE_HOME = "{{config_root}}/cache/xdg"
+UV_CACHE_DIR = "{{config_root}}/cache/uv"
+PIP_CACHE_DIR = "{{config_root}}/cache/pip"
+TORCH_HOME = "{{config_root}}/cache/torch"
+TRITON_CACHE_DIR = "{{config_root}}/cache/triton"
+NUMBA_CACHE_DIR = "{{config_root}}/cache/numba"
+CUDA_CACHE_PATH = "{{config_root}}/cache/nv"
+HF_HUB_DISABLE_TELEMETRY = "1"
+
+[tasks.fetch]
+description = "Download the pinned weights into ./weights (no shared cache)"
+run = '''
+[ -n "$WEIGHTS_REPO" ] && [ -n "$WEIGHTS_REV" ] || { echo "set WEIGHTS_REPO and WEIGHTS_REV in mise.toml first" >&2; exit 2; }
+if ! printf '%s' "$WEIGHTS_REV" | grep -Eqx '[0-9a-f]{40}'; then
+  echo "WEIGHTS_REV must be the full 40-character commit hash, not a branch, tag or short hash: $WEIGHTS_REV" >&2
+  exit 2
+fi
+uvx --from huggingface_hub hf download "$WEIGHTS_REPO" --revision "$WEIGHTS_REV" --local-dir "$WEIGHTS_DIR"
+du -sh "$WEIGHTS_DIR"
+'''
+
+[tasks.setup]
+description = "Install the pinned engine into ./engine (write this per engine, then keep it reproducible)"
+run = '''
+echo "no engine setup defined yet for $MODEL_SLUG." >&2
+echo "Replace this task with the exact steps that install $ENGINE at $ENGINE_REF into $ENGINE_DIR." >&2
+exit 2
+'''
+
+[tasks.size]
+description = "Disk used by this model directory, by part"
+run = 'du -sh weights engine cache logs 2>/dev/null; du -sh .'

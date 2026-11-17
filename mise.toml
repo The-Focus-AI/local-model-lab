@@ -1,0 +1,77 @@
+# local-model-lab: tools, environment and tasks shared by every model directory.
+# Per-model pins (weights revision, engine version, cache locations) live in models/<slug>/mise.toml.
+
+[tools]
+uv = "latest"
+
+[env]
+LAB_ROOT = "{{config_root}}"
+LAB_SKILL = "{{config_root}}/.claude/skills/inference-optimisation"
+# Which machine this checkout is on. boxes/<LAB_BOX>.md holds its measured hardware facts.
+LAB_BOX = "{{exec(command='hostname -s')}}"
+WHICHLLM_SPEC = "git+https://github.com/wschenk/whichllm@feature/jetson-agx-thor"
+# Memory cap and other measured facts for this box, written by `mise run init` (LAB_MEM_CAP_GIB ...).
+_.file = "boxes/{{exec(command='hostname -s')}}.env"
+
+# ---- first-time setup on a machine ----------------------------------------------------------
+
+[tasks.init]
+description = "Configure this checkout for the machine it is on: measure memory and set the cap for model runs (--force to re-measure)"
+run = 'bash "$LAB_ROOT/scripts/init-box"'
+
+# ---- choosing what to try -------------------------------------------------------------------
+
+[tasks.find]
+description = "Rank models that fit this box (whichllm). Pass any whichllm flags: mise run find -- -c 128k --profile coding"
+run = 'uvx --from "$WHICHLLM_SPEC" whichllm'
+
+[tasks.registry]
+description = "Clone or update the sybil local-ai-registry into .registry/ for recipe lookup (read-only reference)"
+run = '''
+if [ -d "$LAB_ROOT/.registry/.git" ]; then
+  git -C "$LAB_ROOT/.registry" pull -q --ff-only
+else
+  git clone -q --depth 1 https://github.com/sybil-solutions/local-ai-registry "$LAB_ROOT/.registry"
+fi
+git -C "$LAB_ROOT/.registry" log -1 --format='registry at %h (%ad)' --date=short
+'''
+
+[tasks.new]
+description = "Create models/<slug>/ from the template: mise run new -- <slug>"
+run = 'bash "$LAB_ROOT/scripts/new-model"'
+
+# ---- measuring (run these from inside models/<slug>/) -----------------------------------------
+
+[tasks.bench]
+description = "One benchmark run: mise run bench -- <config-name> [--long N] [--reps 6] [--skip-cN]"
+dir = "{{cwd}}"
+run = 'bash "$LAB_ROOT/scripts/in-model-dir" bench'
+
+[tasks.ab]
+description = "Serialized interleaved runs: mise run ab -- ctl-a cand ctl-b"
+dir = "{{cwd}}"
+run = 'bash "$LAB_ROOT/scripts/in-model-dir" ab'
+
+[tasks.ledger]
+description = "Print this model's ledger as a table"
+dir = "{{cwd}}"
+run = 'bash "$LAB_ROOT/scripts/in-model-dir" ledger'
+
+[tasks.ceiling]
+description = "Theoretical ceilings from a model-size JSON: mise run ceiling -- ceiling.json"
+dir = "{{cwd}}"
+run = 'python3 "$LAB_SKILL/scripts/ceiling.py"'
+
+# ---- housekeeping -----------------------------------------------------------------------------
+
+[tasks.gpu]
+description = "What is on the GPU right now, and how much memory is really free"
+run = '''
+nvidia-smi --query-compute-apps=pid,name,used_memory --format=csv 2>/dev/null || echo "no nvidia-smi"
+docker ps --format 'container {{.Names}}\t{{.Image}}\t{{.Status}}' 2>/dev/null || true
+free -g | sed -n '1,2p'
+'''
+
+[tasks.skill-update]
+description = "Re-vendor the inference-optimisation skill from upstream and show what changed"
+run = 'bash "$LAB_ROOT/scripts/skill-update"'

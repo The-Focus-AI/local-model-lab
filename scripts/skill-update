@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Re-vendor the inference-optimisation skill from upstream into .claude/skills/, and record the commit.
+# Review the diff before committing: these scripts launch servers and run on the GPU.
+set -euo pipefail
+: "${LAB_ROOT:?run this through mise: mise run skill-update}"
+repo=https://github.com/sybil-solutions/inference-optimisation-skill
+dest="$LAB_ROOT/.claude/skills/inference-optimisation"
+tmp=$(mktemp -d "$LAB_ROOT/.skill-update.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+
+git clone -q --depth 1 "$repo" "$tmp/src"
+commit=$(git -C "$tmp/src" rev-parse HEAD)
+date=$(git -C "$tmp/src" log -1 --format=%ad --date=short)
+
+rm -rf "$dest"
+mkdir -p "$(dirname "$dest")"
+cp -r "$tmp/src/skills/inference-optimisation" "$dest"
+cp "$tmp/src/LICENSE" "$dest/LICENSE"
+cat > "$dest/UPSTREAM" <<EOF
+source: $repo
+path: skills/inference-optimisation
+commit: $commit
+commit_date: $date
+vendored: $(date +%F)
+EOF
+
+echo "skill now at $commit ($date)"
+git -C "$LAB_ROOT" status --short -- .claude/skills || true

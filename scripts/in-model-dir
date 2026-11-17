@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Run a skill harness command from a model directory (models/<slug>/), which is the skill's
+# experiment directory: it holds configs/, ledger.jsonl, PLAN.md and THEORY.md.
+set -euo pipefail
+cmd=${1:?bench|ab|ledger}; shift || true
+: "${LAB_SKILL:?run this through mise so LAB_SKILL is set}"
+
+if [ ! -d configs ] || [ ! -f mise.toml ] || [ "$(basename "$(dirname "$PWD")")" != models ]; then
+  echo "run this from inside models/<slug>/ (current directory: $PWD)" >&2
+  exit 2
+fi
+
+# A run must carry a memory cap, and it may not exceed what `mise run init` measured for this box.
+check_cap() {
+  [ -f "$1" ] || { echo "no such config: $1" >&2; exit 2; }
+  if [ -z "${LAB_MEM_CAP_GIB:-}" ]; then
+    echo "this box has no memory cap yet; run: mise run init  (from the repo root)" >&2; exit 2
+  fi
+  python3 - "$1" "$LAB_MEM_CAP_GIB" <<'PY' || exit 2
+import json, sys
+cfg, box_cap = json.load(open(sys.argv[1])), float(sys.argv[2])
+cap = (cfg.get("memory") or {}).get("cap_gib")
+if cap is None:
+    sys.exit(f"{sys.argv[1]}: set memory.cap_gib (this box allows up to {box_cap:g} GiB)")
+if float(cap) > box_cap:
+    sys.exit(f"{sys.argv[1]}: memory.cap_gib {cap} is above this box's cap of {box_cap:g} GiB")
+PY
+}
+
+# One GPU job at a time: the same machine-wide lock the skill's queue.sh takes.
+LOCK=${QUEUE_LOCK:-/tmp/inference-hillclimb.lock}
+
+case "$cmd" in
+  bench)
+    name=${1:?config name, e.g. base (reads configs/base.json)}; shift
+    check_cap "configs/$name.json"
+    exec 9>"$LOCK"
+    if ! flock -n 9; then
+      echo "another benchmark run holds the GPU lock ($LOCK); waiting for it to finish..." >&2
+      flock 9
+    fi
+    python3 "$LAB_SKILL/scripts/bench.py" run "configs/$name.json" "$@" 9>&-
+    exit $?
+    ;;
+  ab)
+    [ $# -ge 1 ] || { echo "usage: mise run ab -- ctl-a cand ctl-b" >&2; exit 2; }
+    for n in "$@"; do check_cap "configs/$n.json"; done
+    exec bash "$LAB_SKILL/scripts/queue.sh" "$@"
+    ;;
+  ledger)
+    [ -s ledger.jsonl ] || { echo "no runs yet (ledger.jsonl is empty)"; exit 0; }
+    exec python3 "$LAB_SKILL/scripts/bench.py" show ledger.jsonl
+    ;;
+  *) echo "unknown command: $cmd" >&2; exit 2 ;;
+esac
