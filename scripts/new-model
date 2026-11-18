@@ -12,13 +12,15 @@ dest="$LAB_ROOT/models/$slug"
 [ -e "$dest" ] && { echo "already exists: $dest" >&2; exit 1; }
 
 cp -r "$LAB_ROOT/templates/model" "$dest"
-box=${LAB_BOX:-$(hostname -s)}
 today=$(date +%F)
 for f in "$dest"/mise.toml "$dest"/PLAN.md "$dest"/THEORY.md; do
-  sed -i -e "s/__SLUG__/$slug/g" -e "s/__BOX__/$box/g" -e "s/__DATE__/$today/g" "$f"
+  tmp=$(mktemp)
+  sed -e "s/__SLUG__/$slug/g" -e "s/__DATE__/$today/g" "$f" > "$tmp"
+  mv "$tmp" "$f"
 done
 mkdir -p "$dest"/{weights,engine,cache,logs}
 mise trust -q "$dest/mise.toml" 2>/dev/null || true
 
-echo "created models/$slug (box: $box)"
+echo "created models/$slug"
 echo "next: cd models/$slug, fill in the pins in mise.toml, then follow AGENTS.md"
+echo "architecture comes from: mise run hardware   (do not write it into this repo)"

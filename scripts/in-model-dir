@@ -10,20 +10,28 @@ if [ ! -d configs ] || [ ! -f mise.toml ] || [ "$(basename "$(dirname "$PWD")")"
   exit 2
 fi
 
-# A run must carry a memory cap, and it may not exceed what `mise run init` measured for this box.
+# A run must carry a memory cap, and it may not exceed what `mise run init` measured here.
+# The cap lives in a gitignored file so a machine measurement is never committed.
+if [ -f "$LAB_ROOT/.local/machine.env" ]; then
+  set -a
+  # shellcheck disable=SC1091
+  . "$LAB_ROOT/.local/machine.env"
+  set +a
+fi
+
 check_cap() {
   [ -f "$1" ] || { echo "no such config: $1" >&2; exit 2; }
   if [ -z "${LAB_MEM_CAP_GIB:-}" ]; then
-    echo "this box has no memory cap yet; run: mise run init  (from the repo root)" >&2; exit 2
+    echo "this checkout has no memory cap yet; run: mise run init  (from the repo root)" >&2; exit 2
   fi
   python3 - "$1" "$LAB_MEM_CAP_GIB" <<'PY' || exit 2
 import json, sys
 cfg, box_cap = json.load(open(sys.argv[1])), float(sys.argv[2])
 cap = (cfg.get("memory") or {}).get("cap_gib")
 if cap is None:
-    sys.exit(f"{sys.argv[1]}: set memory.cap_gib (this box allows up to {box_cap:g} GiB)")
+    sys.exit(f"{sys.argv[1]}: set memory.cap_gib (this checkout allows up to {box_cap:g} GiB)")
 if float(cap) > box_cap:
-    sys.exit(f"{sys.argv[1]}: memory.cap_gib {cap} is above this box's cap of {box_cap:g} GiB")
+    sys.exit(f"{sys.argv[1]}: memory.cap_gib {cap} is above this checkout's cap of {box_cap:g} GiB")
 PY
 }
 

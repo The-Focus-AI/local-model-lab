@@ -1,13 +1,12 @@
 # __SLUG__ — experiment log
 
-- Box: `__BOX__` (hardware facts: `../../boxes/__BOX__.md`)
 - Started: __DATE__
 - Status: **new** (new → gated → baselined → tuned → qualified; see AGENTS.md)
 
 ## Targets and constraints
 
 - Metrics, in priority order:
-- Memory cap (GiB, whole stack): <!-- LAB_MEM_CAP_GIB from boxes/__BOX__.env, or lower if the user set a tighter target -->
+- Memory cap (GiB, whole stack): <!-- LAB_MEM_CAP_GIB from .local/machine.env, or lower if the user set a tighter target. Do not name the machine. -->
 - Context that must stay stable (tokens):
 - Concurrency at full context:
 - Quality trades allowed: lossless only

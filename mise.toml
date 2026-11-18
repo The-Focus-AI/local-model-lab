@@ -7,11 +7,10 @@ uv = "latest"
 [env]
 LAB_ROOT = "{{config_root}}"
 LAB_SKILL = "{{config_root}}/.claude/skills/inference-optimisation"
-# Which machine this checkout is on. boxes/<LAB_BOX>.md holds its measured hardware facts.
-LAB_BOX = "{{exec(command='hostname -s')}}"
-WHICHLLM_SPEC = "git+https://github.com/wschenk/whichllm@feature/jetson-agx-thor"
-# Memory cap and other measured facts for this box, written by `mise run init` (LAB_MEM_CAP_GIB ...).
-_.file = "boxes/{{exec(command='hostname -s')}}.env"
+# whichllm detects the machine it is run on. Do not pin a machine branch, and do not commit its output.
+WHICHLLM_SPEC = "git+https://github.com/wschenk/whichllm@6062dceced482452a0dfa8969fb2ddf9de154b58"
+# Memory cap written by `mise run init` into .local/machine.env (gitignored). Scripts source it;
+# it is not loaded here, because a fresh clone does not have the file yet.
 
 # ---- first-time setup on a machine ----------------------------------------------------------
 
@@ -21,8 +20,12 @@ run = 'bash "$LAB_ROOT/scripts/init-box"'
 
 # ---- choosing what to try -------------------------------------------------------------------
 
+[tasks.hardware]
+description = "Detect this machine with whichllm and print it. Nothing is written; do not save the output into the repo."
+run = 'uvx --from "$WHICHLLM_SPEC" whichllm hardware'
+
 [tasks.find]
-description = "Rank models that fit this box (whichllm). Pass any whichllm flags: mise run find -- -c 128k --profile coding"
+description = "Rank models that fit this machine (whichllm). Pass any whichllm flags: mise run find -- -c 128k --profile coding"
 run = 'uvx --from "$WHICHLLM_SPEC" whichllm'
 
 [tasks.registry]
@@ -67,9 +70,19 @@ run = 'python3 "$LAB_SKILL/scripts/ceiling.py"'
 [tasks.gpu]
 description = "What is on the GPU right now, and how much memory is really free"
 run = '''
-nvidia-smi --query-compute-apps=pid,name,used_memory --format=csv 2>/dev/null || echo "no nvidia-smi"
-docker ps --format 'container {{.Names}}\t{{.Image}}\t{{.Status}}' 2>/dev/null || true
-free -g | sed -n '1,2p'
+if command -v nvidia-smi >/dev/null 2>&1; then
+  nvidia-smi --query-compute-apps=pid,process_name,used_gpu_memory --format=csv || true
+else
+  echo "no nvidia-smi"
+fi
+if command -v docker >/dev/null 2>&1; then
+  docker ps 2>/dev/null || echo "docker is installed but not running"
+fi
+if command -v free >/dev/null 2>&1; then
+  free -g | sed -n "1,2p"
+elif command -v vm_stat >/dev/null 2>&1; then
+  vm_stat
+fi
 '''
 
 [tasks.skill-update]

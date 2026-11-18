@@ -3,7 +3,7 @@ kind: spec
 id: model-workspace
 title: Self-contained model directories
 layer: foundation
-version: 2
+version: 3
 ---
 
 ## Intent
@@ -17,7 +17,7 @@ Each model being tried gets one directory that holds everything it needs: the we
 
 ## Acceptance Criteria
 
-- **[new-creates-model-directory]**: `mise run new -- <slug>` creates `models/<slug>/` containing a pins file, an experiment log and a ceilings document stamped with the slug and the box name, an empty ledger and a `configs/` directory; it refuses a slug that already exists or is not lowercase.
+- **[new-creates-model-directory]**: `mise run new -- <slug>` creates `models/<slug>/` containing a pins file, an experiment log and a ceilings document stamped with the slug and the date, an empty ledger and a `configs/` directory; it refuses a slug that already exists or is not lowercase. The created files do not name a machine.
 - **[fetch-requires-pinned-revision]**: `mise run fetch` in a model directory downloads nothing and exits non-zero unless the pins file names a weights repository and a full 40-character commit revision; a branch name such as `main` or a shortened hash is rejected.
 - **[pins-are-the-tracked-record]**: After a fetch, `git status` in the repo shows the model's pins file, log, ceilings document, configs and ledger as the only files to add for that model.
 
@@ -25,9 +25,8 @@ Each model being tried gets one directory that holds everything it needs: the we
 
 - A model directory's `mise.toml` redirects `HF_HOME`, `HF_HUB_CACHE`, `XDG_CACHE_HOME`, `UV_CACHE_DIR`, `PIP_CACHE_DIR`, `TORCH_HOME`, `TRITON_CACHE_DIR`, `NUMBA_CACHE_DIR` and `CUDA_CACHE_PATH` to `./cache`. An engine with its own cache variable needs that variable added there.
 - Weights are fetched with `uvx --from huggingface_hub hf download <repo> --revision <rev> --local-dir ./weights`; `--local-dir` is what keeps them out of the hub cache.
-- `whichllm run` and `whichllm bench` download into a shared cache, so the lab uses `whichllm` for ranking only.
+- `whichllm run` and `whichllm bench` download into a shared cache, so the lab uses `whichllm` to detect hardware and to rank only. Its detection is not written into the repo (D-8).
 - A new model directory's `mise.toml` must be trusted (`mise trust`) before its tasks and environment apply; `scripts/new-model` does this.
-- `LAB_BOX` is `hostname -s`, evaluated by the root `mise.toml`.
 - Docker image layers cannot live in the model directory (D-4): pin the image by digest, mount `./weights` read-only and `./cache` over the container's cache directory.
 - Gated repositories need `HF_TOKEN`, which goes in an ignored `mise.local.toml`.
 

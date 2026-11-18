@@ -1,6 +1,6 @@
 # __SLUG__ — ceilings
 
-Box: `__BOX__`. Take bandwidth and peak TFLOPS from `../../boxes/__BOX__.md`; they must be measured values, not the spec sheet.
+Run `mise run hardware` and use its measured bandwidth and compute. If it only has a spec-sheet figure, measure before writing numbers here. Record the numbers, not a machine name, and do not commit the whichllm output.
 
 ## Inputs
 

@@ -1,4 +1,4 @@
-# models/__SLUG__: pins and environment for this model. Created __DATE__ on box "__BOX__".
+# models/__SLUG__: pins and environment for this model. Created __DATE__.
 # This file is the tracked record of what was downloaded. Weights, engine and caches are not in git.
 
 [env]

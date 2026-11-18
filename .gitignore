@@ -24,6 +24,11 @@ models/*/queue.log
 .registry/
 .skill-update.*/
 
+# This checkout's machine. whichllm prints the architecture; it is not a file.
+# Fork the repo to keep notes on another machine. Do not commit either path.
+.local/
+boxes/
+
 # Machine-local settings and secrets
 mise.local.toml
 .env

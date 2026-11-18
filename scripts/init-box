@@ -1,28 +1,28 @@
 #!/usr/bin/env bash
-# First-time setup of this checkout on a machine: work out the memory cap for model runs from what
-# the machine actually has, and write it to boxes/<box>.env (read by mise as LAB_MEM_CAP_GIB).
+# First-time setup of this checkout: work out the memory cap for model runs from what this
+# machine actually has, and write it to .local/machine.env (gitignored). Architecture is not
+# stored here; `mise run hardware` prints it and nothing in this repo records it.
 #
 #   cap = memory available with no model loaded  -  reserve
 #   reserve = the larger of 4 GiB and 5% of total
 #
-# Unified memory (Jetson, Spark, integrated GPUs): "available" is system MemAvailable.
+# Unified memory: "available" is system memory available.
 # Discrete GPU: "available" is the card's free memory as nvidia-smi reports it.
-# Re-run with --force after changing what else runs on the box.
+# Re-run with --force after changing what else runs on the machine.
 set -euo pipefail
 : "${LAB_ROOT:?run this through mise: mise run init}"
-box=${LAB_BOX:-$(hostname -s)}
-out="$LAB_ROOT/boxes/$box.env"
+out="$LAB_ROOT/.local/machine.env"
 force=no; [ "${1:-}" = "--force" ] && force=yes
 
 if [ -f "$out" ] && [ "$force" = no ]; then
-  echo "boxes/$box.env already exists:"; sed 's/^/  /' "$out"
+  echo ".local/machine.env already exists:"; sed 's/^/  /' "$out"
   echo "re-measure with: mise run init -- --force"
   exit 0
 fi
 
 # The number is only right if no model is loaded.
-if command -v nvidia-smi >/dev/null; then
-  apps=$(nvidia-smi --query-compute-apps=pid,name,used_memory --format=csv,noheader 2>/dev/null || true)
+if command -v nvidia-smi >/dev/null 2>&1; then
+  apps=$(nvidia-smi --query-compute-apps=pid,process_name,used_gpu_memory --format=csv,noheader 2>/dev/null || true)
   if [ -n "$apps" ]; then
     echo "a process is holding GPU memory; stop it first, then re-run:" >&2
     echo "$apps" | sed 's/^/  /' >&2
@@ -32,16 +32,47 @@ fi
 
 # Some drivers keep freed pages in a pool after a server stops, which makes memory look used.
 dropped=no
-if sudo -n true 2>/dev/null; then
-  sync; sudo -n sysctl -q -w vm.drop_caches=3 && dropped=yes
-  sleep 2
+if [ -e /proc/sys/vm/drop_caches ] && sudo -n true 2>/dev/null; then
+  sync
+  if sudo -n sysctl -q -w vm.drop_caches=3; then
+    dropped=yes
+    sleep 2
+  fi
 fi
 
-kb() { awk -v k="$1:" '$1==k{print $2}' /proc/meminfo; }
-total_kb=$(kb MemTotal); avail_kb=$(kb MemAvailable)
+read_linux() {
+  kb() { awk -v k="$1:" '$1==k{print $2}' /proc/meminfo; }
+  local total_kb avail_kb
+  total_kb=$(kb MemTotal); avail_kb=$(kb MemAvailable)
+  [ -n "$total_kb" ] && [ -n "$avail_kb" ] || return 1
+  total_gib=$(awk -v k="$total_kb" 'BEGIN{printf "%.1f", k/1048576}')
+  avail_gib=$(awk -v k="$avail_kb" 'BEGIN{printf "%.1f", k/1048576}')
+}
 
-gpu_total_mib=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits 2>/dev/null | head -1 | tr -d ' ' || true)
-gpu_used_mib=$(nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits 2>/dev/null | head -1 | tr -d ' ' || true)
+read_darwin() {
+  local page free_pages inactive speculative avail_bytes total_bytes
+  page=$(sysctl -n hw.pagesize)
+  total_bytes=$(sysctl -n hw.memsize)
+  free_pages=$(vm_stat | awk '/Pages free/ {gsub(/\./,"",$3); print $3}')
+  inactive=$(vm_stat | awk '/Pages inactive/ {gsub(/\./,"",$3); print $3}')
+  speculative=$(vm_stat | awk '/Pages speculative/ {gsub(/\./,"",$3); print $3}')
+  [ -n "$free_pages" ] && [ -n "$inactive" ] && [ -n "$speculative" ] || return 1
+  avail_bytes=$(( (free_pages + inactive + speculative) * page ))
+  total_gib=$(awk -v b="$total_bytes" 'BEGIN{printf "%.1f", b/1073741824}')
+  avail_gib=$(awk -v b="$avail_bytes" 'BEGIN{printf "%.1f", b/1073741824}')
+}
+
+if [ -r /proc/meminfo ]; then
+  read_linux
+elif [ "$(uname -s)" = Darwin ]; then
+  read_darwin
+else
+  echo "cannot read memory on $(uname -s); expected /proc/meminfo or Darwin" >&2
+  exit 1
+fi
+
+gpu_total_mib=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits 2>/dev/null | head -1 | tr -d '[:space:]' || true)
+gpu_used_mib=$(nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits 2>/dev/null | head -1 | tr -d '[:space:]' || true)
 
 if [[ "$gpu_total_mib" =~ ^[0-9]+$ ]] && [[ "$gpu_used_mib" =~ ^[0-9]+$ ]]; then
   kind=discrete
@@ -49,8 +80,6 @@ if [[ "$gpu_total_mib" =~ ^[0-9]+$ ]] && [[ "$gpu_used_mib" =~ ^[0-9]+$ ]]; then
   avail_gib=$(awk -v t="$gpu_total_mib" -v u="$gpu_used_mib" 'BEGIN{printf "%.1f", (t-u)/1024}')
 else
   kind=unified
-  total_gib=$(awk -v k="$total_kb" 'BEGIN{printf "%.1f", k/1048576}')
-  avail_gib=$(awk -v k="$avail_kb" 'BEGIN{printf "%.1f", k/1048576}')
 fi
 
 reserve_gib=$(awk -v t="$total_gib" 'BEGIN{r=t*0.05; if (r<4) r=4; printf "%.1f", r}')
@@ -62,8 +91,10 @@ fi
 
 others=$(docker ps --format '{{.Names}}' 2>/dev/null | tr '\n' ' ' || true)
 
+mkdir -p "$LAB_ROOT/.local"
 cat > "$out" <<EOF
 # Written by \`mise run init\` on $(date +%F). Re-measure with: mise run init -- --force
+# Local to this checkout. Git ignores it. Do not copy it into a tracked file.
 # cap = available with no model loaded ($avail_gib GiB) - reserve ($reserve_gib GiB), rounded down
 LAB_MEM_CAP_GIB=$cap_gib
 LAB_MEM_KIND=$kind
@@ -75,8 +106,8 @@ LAB_MEM_CACHES_DROPPED=$dropped
 LAB_MEM_OTHER_CONTAINERS="${others% }"
 EOF
 
-echo "box $box: $kind memory, $total_gib GiB total, $avail_gib GiB available with no model loaded"
-echo "memory cap for model runs: $cap_gib GiB  (written to boxes/$box.env)"
-[ "$dropped" = no ] && echo "note: could not drop caches (no passwordless sudo); if a model server was stopped recently the number may be low"
-[ -f "$LAB_ROOT/boxes/$box.md" ] || echo "next: boxes/$box.md does not exist yet; create it (see AGENTS.md) before computing ceilings"
+echo "$kind memory, $total_gib GiB total, $avail_gib GiB available with no model loaded"
+echo "memory cap for model runs: $cap_gib GiB  (written to .local/machine.env, not committed)"
+echo "architecture: mise run hardware   (print only; do not save it into the repo)"
+[ "$dropped" = no ] && echo "note: did not drop caches; if a model server was stopped recently the number may be low"
 exit 0
