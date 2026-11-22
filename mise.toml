@@ -7,7 +7,7 @@ uv = "latest"
 [env]
 LAB_ROOT = "{{config_root}}"
 LAB_SKILL = "{{config_root}}/.claude/skills/inference-optimisation"
-# whichllm detects the machine it is run on. Do not pin a machine branch, and do not commit its output.
+# whichllm detects the machine it is run on (used by mise run hardware, find, and init).
 WHICHLLM_SPEC = "git+https://github.com/wschenk/whichllm@6062dceced482452a0dfa8969fb2ddf9de154b58"
 # Memory cap written by `mise run init` into .local/machine.env (gitignored). Scripts source it;
 # it is not loaded here, because a fresh clone does not have the file yet.
@@ -15,13 +15,13 @@ WHICHLLM_SPEC = "git+https://github.com/wschenk/whichllm@6062dceced482452a0dfa89
 # ---- first-time setup on a machine ----------------------------------------------------------
 
 [tasks.init]
-description = "Configure this checkout for the machine it is on: measure memory and set the cap for model runs (--force to re-measure)"
+description = "Configure this checkout for the machine it is on: detect hardware with whichllm, set the memory cap, and update README.md (--force to re-measure, --no-readme to skip README)"
 run = 'bash "$LAB_ROOT/scripts/init-box"'
 
 # ---- choosing what to try -------------------------------------------------------------------
 
 [tasks.hardware]
-description = "Detect this machine with whichllm and print it. Nothing is written; do not save the output into the repo."
+description = "Detect this machine with whichllm and print it."
 run = 'uvx --from "$WHICHLLM_SPEC" whichllm hardware'
 
 [tasks.find]
@@ -64,6 +64,12 @@ run = 'bash "$LAB_ROOT/scripts/in-model-dir" ledger'
 description = "Theoretical ceilings from a model-size JSON: mise run ceiling -- ceiling.json"
 dir = "{{cwd}}"
 run = 'python3 "$LAB_SKILL/scripts/ceiling.py"'
+
+# ---- interactive testing ----------------------------------------------------------------------
+
+[tasks.chat]
+description = "Start the local HTML/JS chat client (default http://127.0.0.1:8088/; pass -- --port N or --open)"
+run = 'python3 "$LAB_ROOT/scripts/chat-client.py"'
 
 # ---- housekeeping -----------------------------------------------------------------------------
 

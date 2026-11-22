@@ -9,6 +9,7 @@ models/*/logs/
 models/*/tmp/
 models/*/runs-*.log
 models/*/queue.log
+*.log
 
 # Weight files, wherever they end up
 *.safetensors
@@ -38,3 +39,5 @@ mise.local.toml
 
 __pycache__/
 *.pyc
+node_modules/
+.DS_Store

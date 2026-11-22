@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # First-time setup of this checkout: work out the memory cap for model runs from what this
-# machine actually has, and write it to .local/machine.env (gitignored). Architecture is not
-# stored here; `mise run hardware` prints it and nothing in this repo records it.
+# machine actually has, write it to .local/machine.env (gitignored), and update README.md with the
+# machine detected by whichllm.
 #
 #   cap = memory available with no model loaded  -  reserve
 #   reserve = the larger of 4 GiB and 5% of total
@@ -9,14 +9,141 @@
 # Unified memory: "available" is system memory available.
 # Discrete GPU: "available" is the card's free memory as nvidia-smi reports it.
 # Re-run with --force after changing what else runs on the machine.
+# Pass --no-readme to skip updating README.md.
 set -euo pipefail
 : "${LAB_ROOT:?run this through mise: mise run init}"
 out="$LAB_ROOT/.local/machine.env"
-force=no; [ "${1:-}" = "--force" ] && force=yes
+readme="$LAB_ROOT/README.md"
+force=no
+update_readme=yes
+
+for arg in "$@"; do
+  case "$arg" in
+    --force) force=yes ;;
+    --no-readme) update_readme=no ;;
+    *)
+      echo "usage: mise run init [-- --force] [-- --no-readme]" >&2
+      exit 2
+      ;;
+  esac
+done
+
+update_readme_from_whichllm() {
+  local cap="$1"
+  [ "$update_readme" = yes ] || return 0
+  [ -f "$readme" ] || return 0
+  if ! grep -q '<!-- machine:start -->' "$readme" || ! grep -q '<!-- machine:end -->' "$readme"; then
+    return 0
+  fi
+
+  local whichllm_json=""
+  if command -v uvx >/dev/null 2>&1; then
+    whichllm_json=$(uvx --from "${WHICHLLM_SPEC:-whichllm}" whichllm hardware --json 2>/dev/null || true)
+  elif command -v whichllm >/dev/null 2>&1; then
+    whichllm_json=$(whichllm hardware --json 2>/dev/null || true)
+  fi
+
+  if [ -z "$whichllm_json" ]; then
+    echo "note: could not detect hardware via whichllm; README.md not updated" >&2
+    return 0
+  fi
+
+  if ! WHICHLLM_JSON="$whichllm_json" LAB_CAP_GIB="$cap" README_PATH="$readme" python3 - <<'PY'
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+raw = os.environ.get("WHICHLLM_JSON", "")
+idx = raw.find("{")
+if idx < 0:
+    sys.exit(2)
+
+try:
+    data = json.loads(raw[idx:])
+except json.JSONDecodeError:
+    sys.exit(2)
+
+hw = data.get("hardware", data) if isinstance(data, dict) else None
+if not isinstance(hw, dict):
+    sys.exit(2)
+
+gpus = hw.get("gpus") or []
+gpu_parts = []
+for g in gpus:
+    if not isinstance(g, dict):
+        continue
+    name = g.get("name") or "Unknown GPU"
+    vram_bytes = g.get("vram_bytes")
+    bw = g.get("memory_bandwidth_gbps")
+    mem_kind = "shared" if g.get("shared_memory") else "VRAM"
+    part = name
+    if isinstance(vram_bytes, (int, float)) and vram_bytes > 0:
+        part += f" — {vram_bytes / (1024 ** 3):.1f} GB {mem_kind}"
+    if isinstance(bw, (int, float)) and bw > 0:
+        part += f" ({bw:.0f} GB/s spec)"
+    gpu_parts.append(part)
+gpu_line = ", ".join(gpu_parts) if gpu_parts else "None (CPU-only)"
+
+cpu = hw.get("cpu") or "Unknown"
+cpu_cores = hw.get("cpu_cores")
+cpu_line = f"{cpu} ({cpu_cores} cores)" if cpu_cores else str(cpu)
+
+cap_gib = os.environ.get("LAB_CAP_GIB", "").strip()
+ram_bytes = hw.get("ram_bytes")
+if isinstance(ram_bytes, (int, float)) and ram_bytes > 0:
+    ram_line = f"{ram_bytes / (1024 ** 3):.1f} GB"
+    if hw.get("ram_bandwidth_source") == "unified":
+        ram_line += " unified"
+    if cap_gib:
+        ram_line += f" (memory cap: {cap_gib} GiB)"
+else:
+    ram_line = f"memory cap: {cap_gib} GiB" if cap_gib else "Unknown"
+
+os_line = hw.get("os") or "unknown"
+
+block = "\n".join([
+    "<!-- machine:start -->",
+    "## Machine",
+    "",
+    "Detected by `whichllm` (`mise run init`):",
+    "",
+    f"- **GPU:** {gpu_line}",
+    f"- **CPU:** {cpu_line}",
+    f"- **RAM:** {ram_line}",
+    f"- **OS:** {os_line}",
+    "<!-- machine:end -->",
+])
+
+readme_path = Path(os.environ["README_PATH"])
+text = readme_path.read_text(encoding="utf-8")
+updated, count = re.subn(
+    r"<!-- machine:start -->.*?<!-- machine:end -->",
+    lambda _m: block,
+    text,
+    count=1,
+    flags=re.DOTALL,
+)
+if count != 1:
+    sys.exit(2)
+readme_path.write_text(updated, encoding="utf-8")
+PY
+  then
+    echo "note: could not detect hardware via whichllm; README.md not updated" >&2
+    return 0
+  fi
+
+  echo "updated README.md with detected machine"
+}
 
 if [ -f "$out" ] && [ "$force" = no ]; then
   echo ".local/machine.env already exists:"; sed 's/^/  /' "$out"
   echo "re-measure with: mise run init -- --force"
+  if [ "$update_readme" = yes ] && [ -f "$readme" ] && grep -q '\*Not initialized yet\.\*' "$readme"; then
+    cap_gib=$(awk -F= '/^LAB_MEM_CAP_GIB=/{print $2; exit}' "$out" || true)
+    [ -n "$cap_gib" ] && update_readme_from_whichllm "$cap_gib"
+  fi
   exit 0
 fi
 
@@ -108,6 +235,6 @@ EOF
 
 echo "$kind memory, $total_gib GiB total, $avail_gib GiB available with no model loaded"
 echo "memory cap for model runs: $cap_gib GiB  (written to .local/machine.env, not committed)"
-echo "architecture: mise run hardware   (print only; do not save it into the repo)"
+update_readme_from_whichllm "$cap_gib"
 [ "$dropped" = no ] && echo "note: did not drop caches; if a model server was stopped recently the number may be low"
 exit 0

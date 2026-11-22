@@ -35,25 +35,61 @@ if float(cap) > box_cap:
 PY
 }
 
-# One GPU job at a time: the same machine-wide lock the skill's queue.sh takes.
+# One GPU job at a time: the same machine-wide lock path the skill's queue.sh takes.
 LOCK=${QUEUE_LOCK:-/tmp/inference-hillclimb.lock}
 
-case "$cmd" in
-  bench)
-    name=${1:?config name, e.g. base (reads configs/base.json)}; shift
-    check_cap "configs/$name.json"
+# flock is util-linux, so it does not exist on macOS. Fall back to a lock directory holding the
+# holder's pid: the same exclusion, and a lock left behind by a killed run is broken only when that
+# pid is really gone. `take_lock` sets LOCKDIR; `trap release_lock EXIT` removes it.
+LOCKDIR=""
+take_lock() {
+  if command -v flock >/dev/null 2>&1; then
     exec 9>"$LOCK"
     if ! flock -n 9; then
       echo "another benchmark run holds the GPU lock ($LOCK); waiting for it to finish..." >&2
       flock 9
     fi
-    python3 "$LAB_SKILL/scripts/bench.py" run "configs/$name.json" "$@" 9>&-
+    return
+  fi
+  LOCKDIR="$LOCK.d"
+  for _ in $(seq 1 720); do
+    if mkdir "$LOCKDIR" 2>/dev/null; then echo $$ > "$LOCKDIR/pid"; return; fi
+    holder=$(cat "$LOCKDIR/pid" 2>/dev/null || true)
+    if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then
+      echo "breaking stale GPU lock left by pid $holder" >&2
+      rm -rf "$LOCKDIR"
+      continue
+    fi
+    echo "another benchmark run holds the GPU lock ($LOCK); waiting for it to finish..." >&2
+    sleep 5
+  done
+  echo "gave up waiting for the GPU lock after 60 minutes" >&2
+  exit 75
+}
+release_lock() { [ -n "$LOCKDIR" ] && rm -rf "$LOCKDIR"; }
+
+case "$cmd" in
+  bench)
+    name=${1:?config name, e.g. base (reads configs/base.json)}; shift
+    check_cap "configs/$name.json"
+    take_lock
+    trap release_lock EXIT INT TERM
+    python3 "$LAB_SKILL/scripts/bench.py" run "configs/$name.json" "$@"
     exit $?
     ;;
   ab)
     [ $# -ge 1 ] || { echo "usage: mise run ab -- ctl-a cand ctl-b" >&2; exit 2; }
     for n in "$@"; do check_cap "configs/$n.json"; done
-    exec bash "$LAB_SKILL/scripts/queue.sh" "$@"
+    take_lock
+    trap release_lock EXIT INT TERM
+    # queue.sh takes the same lock with flock(1), which macOS does not have; .local/bin/flock is a
+    # machine-local shim (gitignored). Exclusion still holds: this script already holds LOCK.d.
+    if ! command -v flock >/dev/null 2>&1 && [ -x "$LAB_ROOT/.local/bin/flock" ]; then
+      PATH="$LAB_ROOT/.local/bin:$PATH"
+      export PATH
+    fi
+    bash "$LAB_SKILL/scripts/queue.sh" "$@"
+    exit $?
     ;;
   ledger)
     [ -s ledger.jsonl ] || { echo "no runs yet (ledger.jsonl is empty)"; exit 0; }

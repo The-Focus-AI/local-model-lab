@@ -45,13 +45,7 @@ The model directory is the skill's "experiment directory". Run the harness from 
 
 **Slugs** are lowercase and name the model plus whatever tells attempts apart, for example `deepseek-v4.1-flash-1017`. A different quantization or engine that you want to keep side by side gets its own slug. A slug does not name a machine.
 
-**This repo does not record a machine.** Architecture comes from running whichllm, every time you need it:
-
-```bash
-mise run hardware
-```
-
-That prints what whichllm detects on the machine you are on. Do not redirect it into the repo, paste it into a tracked file, or add a machine profile. The memory cap is separate and local: `mise run init` measures free memory and writes `LAB_MEM_CAP_GIB` to `.local/machine.env`, which git ignores. Re-run it with `--force` after changing what else runs here. To monitor a different machine, fork this repo and use the fork there. Do not add that machine to this one.
+**The upstream repo stays generic; each machine uses its own fork initialized by `mise run init`.** Running `mise run init` detects the machine via `whichllm`, writes `LAB_MEM_CAP_GIB` to `.local/machine.env` (gitignored), and updates `README.md`'s `## Machine` section to describe that specific machine. Re-run `mise run init -- --force` after changing what else runs here. Run `mise run hardware` whenever you want to print live `whichllm` hardware info, and fork the repo to track a different machine.
 
 ## Tasks
 
@@ -59,11 +53,12 @@ Run `mise tasks` for the list. From the repo root:
 
 | Task | What it does |
 |---|---|
-| `mise run hardware` | Print the architecture whichllm detects here. Write nothing. |
-| `mise run init` | Measure memory and set the local cap for model runs (gitignored) |
-| `mise run find -- <flags>` | Rank models for the machine whichllm detects |
+| `mise run init` | Detect hardware with `whichllm`, update `README.md`, and set the local cap in `.local/machine.env` (gitignored) |
+| `mise run hardware` | Print the architecture `whichllm` detects here |
+| `mise run find -- <flags>` | Rank models for the machine `whichllm` detects |
 | `mise run registry` | Clone or update the recipe registry into `.registry/` |
 | `mise run new -- <slug>` | Create `models/<slug>/` from the template |
+| `mise run chat` | Start the local HTML/JS chat client (`http://127.0.0.1:8088/`) |
 | `mise run gpu` | Show what is on the GPU and how much memory is free |
 | `mise run skill-update` | Re-vendor the skill from upstream |
 
@@ -81,14 +76,12 @@ From inside `models/<slug>/`:
 
 ## Workflow
 
-### 0. See the machine, then set the local cap
+### 0. Initialize the machine and set the local cap
 
 ```bash
-mise run hardware    # whichllm's detection; print only, never saved
-mise run init        # memory cap for this checkout, gitignored
+mise run init        # detect hardware with whichllm (updates README.md) and write memory cap (gitignored)
+mise run hardware    # print live whichllm detection any time
 ```
-
-Run `mise run hardware` again whenever you need the architecture. Do not keep a copy.
 
 ### 1. Choose a candidate
 
@@ -100,7 +93,7 @@ mise run registry                               # then search .registry/ for an 
 - `whichllm` is `uvx --from git+https://github.com/wschenk/whichllm whichllm`, pinned by commit in the root `mise.toml`. It detects the machine it runs on. Use it to choose. Do not use `whichllm run` or `whichllm bench`: they download into a shared cache, which breaks rule 1.
 - In the registry, look for the model first, then for the card closest to what `mise run hardware` just printed. Recipes are in `.registry/registry/recipes/<vendor>/<card>/`, engine templates in `.registry/registry/engines/`, older and community material in `.registry/data/`.
 - A registry recipe is a starting point, not a result. Its numbers were measured elsewhere.
-- Write in `PLAN.md` why this model, quantization and engine were picked. Do not write the machine's name or the whichllm listing into `PLAN.md`.
+- Write in `PLAN.md` why this model, quantization and engine were picked; `README.md` holds the machine summary.
 
 ### 2. Create the directory and fill in the pins
 
@@ -144,7 +137,7 @@ A model moves through five stages in order. Record the current stage in the `Sta
 
 Before any run:
 
-- `mise run hardware` has been run for this session, and its output was not saved.
+- `mise run hardware` matches this session's hardware (and `README.md`'s `## Machine` section is initialized from `mise run init`).
 - `mise run gpu` shows no other model process and no other model container.
 - Free memory is what this machine should have when idle. If a server was just stopped and memory has not come back, re-run `mise run init -- --force` before trusting the next number.
 - Other load (containers, a desktop session, other agents) is either stopped or written into that model's log as load during the run. Do not start a machine profile.
@@ -165,10 +158,18 @@ Six pass/fail checks, the same six the registry requires of a recipe. All must p
 
 Also check **vision** if the model has it.
 
-How to run them today:
+How to run them today, with the server up:
 
-- `load`, `speed` and `context` come from the harness: `mise run bench -- base --long <0.85 × context>` gives `startup_s`, `c1_decode` and `long.retrieval` (must be `3/3`).
-- `chat`, `reasoning` and `tools` have **no runner in this repo yet**. Do them with direct requests to `/v1/chat/completions`, and paste the request and the relevant part of the response into the `PLAN.md` log. The first model brought up here should turn those into `scripts/gates.py` (standard library only, writing a JSON result into the model directory) and update this section. The registry's `lab/lab.py` is its implementation of the same gates and is worth reading first.
+```bash
+python3 scripts/gates.py --base-url http://127.0.0.1:<port> --model <served-name> --ctx <window> \
+    --out models/<slug>/gates-<tag>.json [--no-thinking] [--vision] [--min-tps 15]
+```
+
+`scripts/gates.py` runs all six gates (standard library only) and writes every gate's request and response evidence into the JSON, which is tracked next to `PLAN.md`; it exits non-zero if a gate fails. `--no-thinking` marks the reasoning gate `n/a` for a model with no thinking mode. `--vision` adds the optional vision gate: a solid-red PNG built with the standard library, which the model must call red. It starts nothing, so bring the server up first (and down after).
+
+- `context` and `speed` are also measured by the harness: `mise run bench -- base --long <0.85 × context>` gives `startup_s`, `c1_decode` and `long.retrieval` (must be `3/3`). Use the harness numbers for the results table and `gates.py` for the pass/fail decision; run the context gate at the window that must stay stable, not at a larger advertised maximum.
+- `speed` runs with thinking off, because a thinking model streams its reasoning before its answer and the two are not comparable. Say that next to the number.
+- The registry's `lab/lab.py` implements the same gates and is worth reading when a gate is ambiguous.
 
 A failed gate is a finding. Log it and fix it, or record why the model stops here.
 
@@ -197,9 +198,9 @@ A run with any flag, or with `ok: false`, is not a baseline.
 
 Before optimising, compute what this machine can do with this model (`references/ceilings.md` in the skill):
 
-1. Run `mise run hardware`. Use a measured bandwidth and measured peak compute. A spec-sheet figure from whichllm is not a measurement; measure it (the skill's method) before it goes into a ceiling. Do not save the whichllm output.
+1. Run `mise run hardware`. Use a measured bandwidth and measured peak compute. A spec-sheet figure from `whichllm` (including the summary in `README.md`) is not a measurement; measure it (the skill's method) before it goes into a ceiling.
 2. Write the model's component sizes to `ceiling.json` and run `mise run ceiling -- ceiling.json`.
-3. Put the output in `THEORY.md`, and state which of the user's targets are above the ceiling, with the arithmetic. Record the numbers. Do not name the machine.
+3. Put the output in `THEORY.md`, and state which of the user's targets are above the ceiling, with the arithmetic. Record the measured numbers.
 
 ### Stage 4: hill-climb
 
@@ -230,6 +231,7 @@ Every report on a model starts with the results table from `PLAN.md`: metric, ba
 - Use medians, and label single runs as single runs.
 - Say which harness and settings each number came from. Numbers measured with thinking on and off, or cold and warm, are not comparable.
 - Say plainly when a stage was skipped or a gate was done by hand.
+- Update the `## Current results` table in `README.md` whenever a model is added, advances a stage, or records new best numbers, keeping it a simple, concise Markdown summary table (short headline numbers per column; full configs, gates, and caveats stay in `PLAN.md`).
 
 ## Safety and hygiene
 
@@ -237,8 +239,8 @@ Every report on a model starts with the results table from `PLAN.md`: metric, ba
 - Never use `pkill -f` or `pgrep -f` patterns that could match your own shell.
 - Detach long queues so they survive an agent restart: `setsid nohup mise run ab -- ctl-a cand ctl-b > queue.log 2>&1 < /dev/null &`.
 - Tokens and passwords go in `mise.local.toml` or a mode-600 file. Never print them, commit them, or put their paths in anything published.
-- Before committing, run `git status` and confirm no weights, caches, logs, `.local/`, or `boxes/` are staged. whichllm's detection is not a file and must not become one.
-- A quirk of the machine you are on stays in this checkout's ignored `.local/`, or in a fork. It does not go into this repo.
+- Before committing, run `git status` and confirm no weights, caches, logs, `.local/`, or `boxes/` are staged.
+- A machine-specific local path or host quirk stays in this checkout's ignored `.local/`, or in that machine's fork rather than upstream.
 
 ## Using the skill
 

@@ -2,24 +2,37 @@
 
 A workbench for finding, running and tuning local models on one machine. Each model gets its own folder holding its weights, its engine and its caches. Git keeps the recipe and the measurements, never the downloads.
 
+<!-- machine:start -->
+## Machine
+
+*Not initialized yet.* Run `mise run init` on your target machine to detect hardware with `whichllm`, set the local memory cap, and update this section for that machine.
+<!-- machine:end -->
+
+## Current results
+
+| Model | Engine | Status | Decode (tok/s) | Prefill 4K / 32K | Long Retrieval | Peak RAM |
+|---|---|---|---:|---:|---|---:|
+| *(none yet)* | — | — | — | — | — | — |
+
 ## Start
 
 ```bash
-mise trust && mise run hardware   # print what whichllm detects here; do not save it
-mise run init                     # measure memory and set this checkout's cap
-mise run find                     # rank models for that machine
-mise run new -- <slug>          # create models/<slug>/ for one of them
+mise trust && mise run init       # detect hardware with whichllm, set memory cap, update README.md
+mise run hardware                 # print what whichllm detects here
+mise run find                     # rank models for this machine
+mise run new -- <slug>            # create models/<slug>/ for one of them
+mise run chat                     # start the local HTML/JS chat client on http://127.0.0.1:8088/
 ```
 
 Then follow [AGENTS.md](AGENTS.md): it covers downloading, installing an engine, and the test suite every model goes through. `mise tasks` lists every command.
 
-## One checkout, no machine profile
+## One checkout per machine
 
-Do not copy or move a checkout from one machine to another. The memory cap is measured where you are and gitignored, engines are built for that hardware, and the downloads are tens of gigabytes that git deliberately ignores. On a new machine, clone the repo fresh, run `mise run hardware`, then `mise run init`.
+Do not copy or move a checkout from one machine to another. The memory cap is measured where you are and gitignored, engines are built for that hardware, and the downloads are tens of gigabytes that git deliberately ignores.
 
-`mise run hardware` prints what whichllm detects. That listing is not a file in this repo. To keep notes on a different machine, fork the repo and use the fork there.
+The upstream template starts generic. On a fork or fresh checkout for your target machine, run `mise run init` to detect hardware with `whichllm`, write the local memory cap to `.local/machine.env` (gitignored), and update the `## Machine` section above to describe that machine. To benchmark another machine, fork the upstream repo and run `mise run init` there.
 
-What does travel through git: the pins in each `models/<slug>/mise.toml`, the configs, the results ledger and the experiment log. Those records do not name a machine.
+What travels cleanly from upstream into forks: the scripts, tasks, and templates. What stays in a machine's fork: its `## Machine` summary, `## Current results`, `models/<slug>/mise.toml` pins, configs, ledger, and experiment log.
 
 ## Upstream projects
 

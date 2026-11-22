@@ -1,0 +1,1220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Local Model Lab — Chat &amp; Streaming Test Harness</title>
+  <style>
+    :root {
+      --bg: #0f1117;
+      --panel: #161b24;
+      --panel-2: #1c2330;
+      --border: #2a3446;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #58a6ff;
+      --accent-dim: rgba(88, 166, 255, 0.14);
+      --ok: #3fb950;
+      --warn: #d29922;
+      --err: #f85149;
+      --code-bg: #0b0e14;
+      --user-bg: #1b2838;
+      --assistant-bg: #161b24;
+      --radius: 10px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    header {
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand {
+      font-weight: 700;
+      font-size: 14px;
+      letter-spacing: 0.02em;
+      margin-right: 6px;
+      white-space: nowrap;
+    }
+
+    label.field {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    input, select, textarea, button {
+      font-family: inherit;
+      font-size: 13px;
+      color: var(--text);
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 5px 9px;
+      outline: none;
+    }
+
+    input:focus, select:focus, textarea:focus {
+      border-color: var(--accent);
+    }
+
+    input[type="number"] { width: 76px; }
+    #baseUrl { width: 210px; font-family: var(--mono); font-size: 12px; }
+    #modelSelect { min-width: 220px; font-family: var(--mono); font-size: 12px; }
+
+    button {
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+      font-weight: 500;
+    }
+    button:hover:not(:disabled) { border-color: var(--accent); background: #222b3a; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    button.primary {
+      background: #1f6feb;
+      border-color: #388bfd;
+      color: #fff;
+    }
+    button.primary:hover:not(:disabled) { background: #388bfd; }
+    button.danger {
+      background: rgba(248, 81, 73, 0.16);
+      border-color: var(--err);
+      color: #ff948e;
+    }
+    button.pill {
+      font-size: 12px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--panel-2);
+    }
+
+    .ep-row {
+      gap: 8px;
+      align-items: center;
+    }
+    .ep-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+    button.ep-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11.5px;
+      padding: 3px 9px;
+      color: var(--muted);
+    }
+    button.ep-pill .dot {
+      width: 7px;
+      height: 7px;
+      flex-shrink: 0;
+    }
+    button.ep-pill.online { color: var(--text); }
+    button.ep-pill.online .dot { background: var(--ok); }
+    button.ep-pill.empty { color: var(--text); }
+    button.ep-pill.empty .dot { background: var(--warn); }
+    button.ep-pill.offline { opacity: 0.72; }
+    button.ep-pill.offline .dot { background: var(--muted); }
+    button.ep-pill.active {
+      border-color: var(--accent);
+      background: var(--accent-dim);
+      color: var(--text);
+    }
+    .ep-count {
+      font-family: var(--mono);
+      font-size: 10.5px;
+      color: var(--muted);
+    }
+
+    .cors-hint {
+      display: none;
+      padding: 6px 10px;
+      border-radius: 6px;
+      background: rgba(210, 153, 34, 0.12);
+      border: 1px solid var(--warn);
+      color: #f0c674;
+      font-size: 12px;
+      line-height: 1.45;
+    }
+    .cors-hint a {
+      color: var(--accent);
+      font-family: var(--mono);
+    }
+
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--muted);
+    }
+    .status-badge.ok .dot { background: var(--ok); }
+    .status-badge.warn .dot { background: var(--warn); }
+    .status-badge.err .dot { background: var(--err); }
+
+    details.sys-box {
+      font-size: 12px;
+      color: var(--muted);
+    }
+    details.sys-box summary {
+      cursor: pointer;
+      user-select: none;
+    }
+    details.sys-box textarea {
+      width: 100%;
+      margin-top: 6px;
+      min-height: 54px;
+      resize: vertical;
+      font-size: 12px;
+    }
+
+    #messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 18px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .empty-state {
+      margin: auto;
+      max-width: 560px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 1.6;
+    }
+    .empty-state code {
+      font-family: var(--mono);
+      background: var(--panel-2);
+      padding: 2px 6px;
+      border-radius: 4px;
+      color: var(--text);
+    }
+
+    .msg {
+      max-width: 920px;
+      width: 100%;
+      margin: 0 auto;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px 16px;
+      background: var(--assistant-bg);
+    }
+    .msg.user {
+      background: var(--user-bg);
+      border-color: #2c435d;
+    }
+
+    .msg-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+
+    .msg-image {
+      max-width: 240px;
+      max-height: 180px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      margin-bottom: 8px;
+      display: block;
+    }
+
+    details.thinking-box {
+      margin-bottom: 10px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: #11161f;
+      padding: 6px 10px;
+    }
+    details.thinking-box summary {
+      cursor: pointer;
+      font-size: 12px;
+      color: var(--muted);
+      user-select: none;
+    }
+    .thinking-body {
+      margin-top: 8px;
+      white-space: pre-wrap;
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.5;
+      color: #a9b5c4;
+      border-top: 1px solid var(--border);
+      padding-top: 8px;
+    }
+
+    .md-body {
+      font-size: 14px;
+      line-height: 1.6;
+      word-wrap: break-word;
+    }
+    .md-body > *:first-child { margin-top: 0; }
+    .md-body > *:last-child { margin-bottom: 0; }
+    .md-body p { margin: 0 0 10px; }
+    .md-body h1, .md-body h2, .md-body h3, .md-body h4 {
+      margin: 14px 0 8px;
+      line-height: 1.3;
+    }
+    .md-body h1 { font-size: 1.35em; border-bottom: 1px solid var(--border); padding-bottom: 4px; }
+    .md-body h2 { font-size: 1.2em; }
+    .md-body h3 { font-size: 1.08em; }
+    .md-body ul, .md-body ol { margin: 0 0 10px; padding-left: 22px; }
+    .md-body li { margin: 3px 0; }
+    .md-body blockquote {
+      margin: 8px 0;
+      padding: 4px 12px;
+      border-left: 3px solid var(--accent);
+      color: #b4c0ce;
+      background: rgba(88, 166, 255, 0.06);
+    }
+    .md-body hr { border: 0; border-top: 1px solid var(--border); margin: 12px 0; }
+    .md-body a { color: var(--accent); text-decoration: none; }
+    .md-body a:hover { text-decoration: underline; }
+    .md-body code {
+      font-family: var(--mono);
+      font-size: 0.9em;
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+    .code-wrap {
+      margin: 10px 0;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+      background: var(--code-bg);
+    }
+    .code-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 4px 10px;
+      background: #141923;
+      border-bottom: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .code-head button {
+      font-size: 11px;
+      padding: 2px 8px;
+    }
+    .code-wrap pre {
+      margin: 0;
+      padding: 10px 12px;
+      overflow-x: auto;
+      font-family: var(--mono);
+      font-size: 12.5px;
+      line-height: 1.5;
+    }
+    .code-wrap pre code {
+      background: none;
+      border: none;
+      padding: 0;
+      font-size: inherit;
+    }
+    .md-body table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 10px 0;
+      font-size: 13px;
+    }
+    .md-body th, .md-body td {
+      border: 1px solid var(--border);
+      padding: 6px 10px;
+      text-align: left;
+    }
+    .md-body th {
+      background: var(--panel-2);
+      font-weight: 600;
+    }
+
+    .metrics {
+      margin-top: 10px;
+      padding-top: 8px;
+      border-top: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .error-banner {
+      margin-top: 8px;
+      padding: 8px 10px;
+      border-radius: 6px;
+      background: rgba(248, 81, 73, 0.14);
+      border: 1px solid var(--err);
+      color: #ffb1ad;
+      font-family: var(--mono);
+      font-size: 12px;
+      white-space: pre-wrap;
+    }
+
+    footer {
+      background: var(--panel);
+      border-top: 1px solid var(--border);
+      padding: 10px 16px 14px;
+    }
+    .composer {
+      max-width: 920px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .input-row {
+      display: flex;
+      gap: 8px;
+      align-items: flex-end;
+    }
+    #promptInput {
+      flex: 1;
+      min-height: 54px;
+      max-height: 220px;
+      resize: vertical;
+      line-height: 1.45;
+    }
+    .attach-preview {
+      display: none;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .attach-preview.active { display: flex; }
+    .attach-preview img {
+      height: 36px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="row">
+      <span class="brand">Local Model Lab Harness</span>
+      <label class="field">Base URL
+        <input id="baseUrl" type="text" value="http://127.0.0.1:8000" />
+      </label>
+      <label class="field">Model
+        <select id="modelSelect"></select>
+      </label>
+      <button id="refreshBtn" type="button">Refresh</button>
+      <span id="statusBadge" class="status-badge"><span class="dot"></span><span id="statusText">Checking...</span></span>
+      <span id="memBadge" class="status-badge" style="display:none;"></span>
+    </div>
+
+    <div class="row ep-row">
+      <button id="scanBtn" type="button">Scan Ports</button>
+      <div id="endpointList" class="ep-list"></div>
+    </div>
+    <div id="corsHint" class="cors-hint"></div>
+
+    <div class="row">
+      <label class="field">Reasoning effort
+        <select id="reasoningEffort">
+          <option value="none" selected>none (fast)</option>
+          <option value="minimal">minimal</option>
+          <option value="low">low</option>
+          <option value="medium">medium</option>
+          <option value="high">high</option>
+          <option value="">default (omit)</option>
+        </select>
+      </label>
+      <label class="field">Temp
+        <input id="temperature" type="number" min="0" max="2" step="0.1" value="0.6" />
+      </label>
+      <label class="field">Max tokens
+        <input id="maxTokens" type="number" min="0" max="131072" step="256" value="8192" placeholder="auto" title="Max output tokens (0 or blank = server default)" />
+      </label>
+      <button class="pill preset" type="button" data-prompt="Compare B-trees and LSM-trees for a write-heavy workload. Include a Markdown comparison table and a concise Python pseudocode example.">Markdown &amp; Table</button>
+      <button class="pill preset" type="button" data-prompt="What is 17 * 23? Show your step-by-step calculation.">Reasoning (17×23)</button>
+      <button class="pill preset" type="button" data-prompt="Write a clean Python LRU cache implementation with O(1) get and put using OrderedDict, plus a short test.">Python Code</button>
+      <button class="pill preset" type="button" data-prompt="Name three primary colors, comma separated.">Short Chat</button>
+      <button id="clearBtn" class="pill" type="button">Clear Chat</button>
+    </div>
+
+    <details class="sys-box">
+      <summary>System prompt (optional)</summary>
+      <textarea id="systemPrompt" placeholder="Optional system instruction..."></textarea>
+    </details>
+  </header>
+
+  <main id="messages">
+    <div id="emptyState" class="empty-state">
+      Connected to an OpenAI-compatible local server (<code>/v1/models</code> + streaming <code>/v1/chat/completions</code>).<br />
+      Pick a preset above or type a prompt below. Supports live SSE streaming, collapsible <code>reasoning</code> output, Markdown tables &amp; code blocks, and image attachments.
+    </div>
+  </main>
+
+  <footer>
+    <div class="composer">
+      <div id="attachPreview" class="attach-preview">
+        <img id="attachThumb" alt="attachment preview" />
+        <span id="attachName"></span>
+        <button id="clearAttachBtn" type="button">Remove image</button>
+      </div>
+      <div class="input-row">
+        <textarea id="promptInput" placeholder="Ask anything... (Enter to send, Shift+Enter for newline)"></textarea>
+        <input id="imageInput" type="file" accept="image/*" style="display:none;" />
+        <button id="attachBtn" type="button" title="Attach image">Image</button>
+        <button id="stopBtn" class="danger" type="button" disabled>Stop</button>
+        <button id="sendBtn" class="primary" type="button">Send</button>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    const KNOWN_ENDPOINTS = [
+      { label: "Lab / vLLM :8000", url: "http://127.0.0.1:8000", kind: "openai" },
+      { label: "vLLM :8001", url: "http://127.0.0.1:8001", kind: "openai" },
+      { label: "Ollama :11434", url: "http://127.0.0.1:11434", kind: "ollama" },
+      { label: "Ollama Lab :11435", url: "http://127.0.0.1:11435", kind: "ollama" },
+      { label: "llama.cpp / MLX :8080", url: "http://127.0.0.1:8080", kind: "openai" },
+      { label: "Lab MLX :8090", url: "http://127.0.0.1:8090", kind: "openai" },
+      { label: "SGLang :30000", url: "http://127.0.0.1:30000", kind: "openai" },
+      { label: "LM Studio :1234", url: "http://127.0.0.1:1234", kind: "openai" },
+    ];
+
+    const els = {
+      baseUrl: document.getElementById("baseUrl"),
+      modelSelect: document.getElementById("modelSelect"),
+      refreshBtn: document.getElementById("refreshBtn"),
+      scanBtn: document.getElementById("scanBtn"),
+      endpointList: document.getElementById("endpointList"),
+      corsHint: document.getElementById("corsHint"),
+      statusBadge: document.getElementById("statusBadge"),
+      statusText: document.getElementById("statusText"),
+      memBadge: document.getElementById("memBadge"),
+      reasoningEffort: document.getElementById("reasoningEffort"),
+      temperature: document.getElementById("temperature"),
+      maxTokens: document.getElementById("maxTokens"),
+      systemPrompt: document.getElementById("systemPrompt"),
+      messages: document.getElementById("messages"),
+      emptyState: document.getElementById("emptyState"),
+      promptInput: document.getElementById("promptInput"),
+      imageInput: document.getElementById("imageInput"),
+      attachBtn: document.getElementById("attachBtn"),
+      attachPreview: document.getElementById("attachPreview"),
+      attachThumb: document.getElementById("attachThumb"),
+      attachName: document.getElementById("attachName"),
+      clearAttachBtn: document.getElementById("clearAttachBtn"),
+      stopBtn: document.getElementById("stopBtn"),
+      sendBtn: document.getElementById("sendBtn"),
+      clearBtn: document.getElementById("clearBtn"),
+    };
+
+    const state = {
+      history: [],
+      pendingImage: null,
+      controller: null,
+      endpoints: new Map(),
+      scanning: false,
+    };
+
+    const savedUrl = localStorage.getItem("lab.chatHarness.baseUrl");
+    if (savedUrl) {
+      els.baseUrl.value = savedUrl;
+    } else if (KNOWN_ENDPOINTS.some((ep) => ep.url === location.origin)) {
+      els.baseUrl.value = location.origin;
+    }
+
+    const savedMaxTokens = localStorage.getItem("lab.chatHarness.maxTokens");
+    if (savedMaxTokens !== null) {
+      els.maxTokens.value = savedMaxTokens;
+    }
+
+    function apiBase() {
+      return els.baseUrl.value.trim().replace(/\/+$/, "");
+    }
+
+    function requestUrl(base, path) {
+      const cleanBase = String(base || "").trim().replace(/\/+$/, "");
+      if (window.__LAB_PROXY__) {
+        const m = cleanBase.match(/^http:\/\/(?:127\.0\.0\.1|localhost):(\d+)$/i);
+        if (m) return "/proxy/" + m[1] + path;
+      }
+      return cleanBase + path;
+    }
+
+    function setStatus(kind, text) {
+      els.statusBadge.className = "status-badge " + kind;
+      els.statusText.textContent = text;
+    }
+
+    function populateModelSelect(models, placeholder) {
+      const prev = els.modelSelect.value;
+      els.modelSelect.innerHTML = "";
+      if (!models.length) {
+        const opt = document.createElement("option");
+        opt.value = "";
+        opt.textContent = placeholder || "(no models listed)";
+        els.modelSelect.appendChild(opt);
+        return;
+      }
+      for (const id of models) {
+        const opt = document.createElement("option");
+        opt.value = id;
+        opt.textContent = id;
+        els.modelSelect.appendChild(opt);
+      }
+      if (prev && models.includes(prev)) els.modelSelect.value = prev;
+    }
+
+    async function probeEndpoint(ep) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 1500);
+      let httpStatus = null;
+      try {
+        const res = await fetch(requestUrl(ep.url, "/v1/models"), { signal: ctrl.signal });
+        httpStatus = res.status;
+        if (!res.ok) return { status: "offline", models: [], httpStatus };
+        const data = await res.json();
+        if (!data || !Array.isArray(data.data)) {
+          return { status: "offline", models: [], httpStatus };
+        }
+        const models = data.data.map((m) => m && m.id).filter(Boolean);
+        return {
+          status: models.length ? "online" : "empty",
+          models,
+          httpStatus,
+        };
+      } catch (_) {
+        return { status: "offline", models: [], httpStatus };
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    function isOllamaUrl(url) {
+      return KNOWN_ENDPOINTS.some((ep) => ep.url === url && ep.kind === "ollama") ||
+        /:(11434|11435)(\/|$)/.test(url);
+    }
+
+    function updateCorsHint() {
+      if (location.protocol !== "file:") {
+        els.corsHint.style.display = "none";
+        return;
+      }
+      const ollamaBlocked = KNOWN_ENDPOINTS.some((ep) => {
+        if (ep.kind !== "ollama") return false;
+        const info = state.endpoints.get(ep.url);
+        return info && info.status === "offline";
+      });
+      const currentIsOfflineOllama = isOllamaUrl(apiBase()) &&
+        els.statusBadge.classList.contains("err");
+
+      if (ollamaBlocked || currentIsOfflineOllama) {
+        els.corsHint.style.display = "block";
+        els.corsHint.innerHTML =
+          'Ollama (:11434 / :11435) rejects <code>file://</code> requests (<code>Origin: null</code> &rarr; 403). Open <a href="http://127.0.0.1:8000/" target="_blank" rel="noopener">http://127.0.0.1:8000/</a> (or set <code>OLLAMA_ORIGINS="*"</code>) so Ollama ports respond.';
+      } else {
+        els.corsHint.style.display = "none";
+      }
+    }
+
+    function renderEndpointPills() {
+      const current = apiBase();
+      els.endpointList.innerHTML = "";
+      for (const ep of KNOWN_ENDPOINTS) {
+        const info = state.endpoints.get(ep.url) || { status: "offline", models: [], httpStatus: null };
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "pill ep-pill " + info.status + (ep.url === current ? " active" : "");
+
+        const dot = document.createElement("span");
+        dot.className = "dot";
+        btn.appendChild(dot);
+
+        const label = document.createElement("span");
+        label.textContent = ep.label;
+        btn.appendChild(label);
+
+        if (info.status === "online") {
+          const count = document.createElement("span");
+          count.className = "ep-count";
+          count.textContent = "(" + info.models.length + ")";
+          btn.appendChild(count);
+        }
+
+        if (info.models.length) {
+          const preview = info.models.slice(0, 5).join(", ") + (info.models.length > 5 ? ", …" : "");
+          btn.title = ep.url + " — " + preview;
+        } else {
+          btn.title = ep.url + (info.httpStatus ? " (HTTP " + info.httpStatus + ")" : " (offline / unreachable)");
+        }
+
+        btn.addEventListener("click", () => {
+          els.baseUrl.value = ep.url;
+          renderEndpointPills();
+          refreshConnection();
+        });
+        els.endpointList.appendChild(btn);
+      }
+    }
+
+    async function scanEndpoints() {
+      if (state.scanning) return;
+      state.scanning = true;
+      els.scanBtn.disabled = true;
+      els.scanBtn.textContent = "Scanning...";
+      renderEndpointPills();
+      try {
+        const results = await Promise.all(
+          KNOWN_ENDPOINTS.map(async (ep) => [ep.url, await probeEndpoint(ep)])
+        );
+        for (const [url, info] of results) {
+          state.endpoints.set(url, info);
+        }
+      } finally {
+        state.scanning = false;
+        els.scanBtn.disabled = false;
+        els.scanBtn.textContent = "Scan Ports";
+        renderEndpointPills();
+        updateCorsHint();
+      }
+    }
+
+    async function refreshConnection() {
+      const base = apiBase();
+      localStorage.setItem("lab.chatHarness.baseUrl", base);
+      renderEndpointPills();
+      setStatus("warn", "Connecting...");
+      try {
+        const res = await fetch(requestUrl(base, "/v1/models"));
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const data = await res.json();
+        if (!data || !Array.isArray(data.data)) {
+          throw new Error("Non-OpenAI /v1/models response");
+        }
+        const models = data.data.map((m) => m && m.id).filter(Boolean);
+        populateModelSelect(models, "(no models listed)");
+        if (models.length === 0) {
+          state.endpoints.set(base, { status: "empty", models: [], httpStatus: res.status });
+          setStatus("warn", "No models");
+        } else {
+          state.endpoints.set(base, { status: "online", models, httpStatus: res.status });
+          setStatus("ok", "Connected");
+        }
+      } catch (err) {
+        state.endpoints.set(base, { status: "offline", models: [], httpStatus: null });
+        populateModelSelect([], "(offline)");
+        setStatus("err", "Offline (" + (err.message || err) + ")");
+      }
+      renderEndpointPills();
+      updateCorsHint();
+      refreshMemBadge(base);
+    }
+
+    async function refreshMemBadge(base) {
+      try {
+        const res = await fetch(requestUrl(base, "/v1/lab/mem"));
+        if (!res.ok) throw new Error("no lab mem");
+        const m = await res.json();
+        const peakGib = ((m.peak_bytes || 0) / (1024 ** 3)).toFixed(2);
+        const activeGib = ((m.active_bytes || 0) / (1024 ** 3)).toFixed(2);
+        els.memBadge.style.display = "inline-flex";
+        els.memBadge.textContent = "Mem " + activeGib + " / peak " + peakGib + " GiB";
+      } catch (_) {
+        els.memBadge.style.display = "none";
+      }
+    }
+
+    function escapeHtml(s) {
+      return String(s)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function renderInline(raw) {
+      const codeSpans = [];
+      let text = escapeHtml(raw).replace(/`([^`\n]+)`/g, (_, code) => {
+        const token = "\u0000C" + codeSpans.length + "\u0000";
+        codeSpans.push("<code>" + code + "</code>");
+        return token;
+      });
+      text = text.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, label, url) => {
+        return '<a href="' + url + '" target="_blank" rel="noopener noreferrer">' + label + "</a>";
+      });
+      text = text.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+      text = text.replace(/__([^_]+)__/g, "<strong>$1</strong>");
+      text = text.replace(/~~([^~]+)~~/g, "<del>$1</del>");
+      text = text.replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>");
+      text = text.replace(/(^|[^_])_([^_\n]+)_(?!_)/g, "$1<em>$2</em>");
+      return text.replace(/\u0000C(\d+)\u0000/g, (_, idx) => codeSpans[Number(idx)]);
+    }
+
+    function splitTableRow(line) {
+      let s = line.trim();
+      if (s.startsWith("|")) s = s.slice(1);
+      if (s.endsWith("|")) s = s.slice(0, -1);
+      return s.split("|").map((c) => c.trim());
+    }
+
+    function isTableSeparator(line) {
+      const s = line.trim();
+      if (!s.includes("|") || !s.includes("-")) return false;
+      return splitTableRow(s).every((c) => /^:?-{3,}:?$/.test(c));
+    }
+
+    function renderTextBlock(blockText) {
+      const lines = blockText.replace(/\r\n/g, "\n").split("\n");
+      const out = [];
+      let i = 0;
+
+      while (i < lines.length) {
+        const line = lines[i];
+        if (!line.trim()) { i++; continue; }
+
+        if (/^\s*([-*_])(?:\s*\1){2,}\s*$/.test(line)) {
+          out.push("<hr />");
+          i++;
+          continue;
+        }
+
+        const heading = line.match(/^(#{1,4})\s+(.+)$/);
+        if (heading) {
+          const lvl = heading[1].length;
+          out.push("<h" + lvl + ">" + renderInline(heading[2]) + "</h" + lvl + ">");
+          i++;
+          continue;
+        }
+
+        if (line.includes("|") && i + 1 < lines.length && isTableSeparator(lines[i + 1])) {
+          const headers = splitTableRow(line);
+          i += 2;
+          const rows = [];
+          while (i < lines.length && lines[i].trim() && lines[i].includes("|")) {
+            rows.push(splitTableRow(lines[i]));
+            i++;
+          }
+          let html = "<table><thead><tr>" + headers.map((h) => "<th>" + renderInline(h) + "</th>").join("") + "</tr></thead><tbody>";
+          for (const r of rows) {
+            html += "<tr>" + headers.map((_, idx) => "<td>" + renderInline(r[idx] || "") + "</td>").join("") + "</tr>";
+          }
+          html += "</tbody></table>";
+          out.push(html);
+          continue;
+        }
+
+        if (/^\s*>\s?/.test(line)) {
+          const quoteLines = [];
+          while (i < lines.length && /^\s*>\s?/.test(lines[i])) {
+            quoteLines.push(lines[i].replace(/^\s*>\s?/, ""));
+            i++;
+          }
+          out.push("<blockquote>" + quoteLines.map(renderInline).join("<br />") + "</blockquote>");
+          continue;
+        }
+
+        if (/^\s*[-*+]\s+/.test(line)) {
+          const items = [];
+          while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) {
+            items.push("<li>" + renderInline(lines[i].replace(/^\s*[-*+]\s+/, "")) + "</li>");
+            i++;
+          }
+          out.push("<ul>" + items.join("") + "</ul>");
+          continue;
+        }
+
+        if (/^\s*\d+\.\s+/.test(line)) {
+          const items = [];
+          while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+            items.push("<li>" + renderInline(lines[i].replace(/^\s*\d+\.\s+/, "")) + "</li>");
+            i++;
+          }
+          out.push("<ol>" + items.join("") + "</ol>");
+          continue;
+        }
+
+        const para = [];
+        while (
+          i < lines.length &&
+          lines[i].trim() &&
+          !/^(#{1,4})\s+/.test(lines[i]) &&
+          !/^\s*>\s?/.test(lines[i]) &&
+          !/^\s*[-*+]\s+/.test(lines[i]) &&
+          !/^\s*\d+\.\s+/.test(lines[i]) &&
+          !/^\s*([-*_])(?:\s*\1){2,}\s*$/.test(lines[i]) &&
+          !(lines[i].includes("|") && i + 1 < lines.length && isTableSeparator(lines[i + 1]))
+        ) {
+          para.push(renderInline(lines[i]));
+          i++;
+        }
+        out.push("<p>" + para.join("<br />") + "</p>");
+      }
+      return out.join("");
+    }
+
+    function renderMarkdown(src) {
+      const normalized = String(src || "").replace(/\r\n/g, "\n");
+      const parts = [];
+      const fenceRe = /```([^\n`]*)\n([\s\S]*?)(?:```|$)/g;
+      let last = 0;
+      let match;
+
+      while ((match = fenceRe.exec(normalized)) !== null) {
+        if (match.index > last) {
+          parts.push({ type: "text", value: normalized.slice(last, match.index) });
+        }
+        parts.push({ type: "code", lang: match[1].trim() || "text", value: match[2] });
+        last = fenceRe.lastIndex;
+      }
+      if (last < normalized.length) {
+        parts.push({ type: "text", value: normalized.slice(last) });
+      }
+
+      return parts.map((p) => {
+        if (p.type === "text") return renderTextBlock(p.value);
+        const codeHtml = escapeHtml(p.value.replace(/\n$/, ""));
+        return (
+          '<div class="code-wrap">' +
+            '<div class="code-head"><span>' + escapeHtml(p.lang) + '</span>' +
+            '<button type="button" class="copy-code-btn">Copy</button></div>' +
+            "<pre><code>" + codeHtml + "</code></pre>" +
+          "</div>"
+        );
+      }).join("");
+    }
+
+    els.messages.addEventListener("click", async (e) => {
+      if (!e.target.classList.contains("copy-code-btn")) return;
+      const wrap = e.target.closest(".code-wrap");
+      const text = wrap.querySelector("pre code").textContent;
+      try {
+        await navigator.clipboard.writeText(text);
+        e.target.textContent = "Copied";
+        setTimeout(() => { e.target.textContent = "Copy"; }, 1200);
+      } catch (_) {
+        e.target.textContent = "Failed";
+      }
+    });
+
+    function appendMessageCard(role, imageDataUrl) {
+      if (els.emptyState) els.emptyState.style.display = "none";
+      const card = document.createElement("div");
+      card.className = "msg " + role;
+
+      const head = document.createElement("div");
+      head.className = "msg-header";
+      head.innerHTML = "<span>" + escapeHtml(role) + "</span><span></span>";
+      card.appendChild(head);
+
+      if (imageDataUrl) {
+        const img = document.createElement("img");
+        img.className = "msg-image";
+        img.src = imageDataUrl;
+        card.appendChild(img);
+      }
+
+      let thinkingBox = null, thinkingSummary = null, thinkingBody = null;
+      if (role === "assistant") {
+        thinkingBox = document.createElement("details");
+        thinkingBox.className = "thinking-box";
+        thinkingBox.style.display = "none";
+        thinkingSummary = document.createElement("summary");
+        thinkingSummary.textContent = "Reasoning";
+        thinkingBody = document.createElement("div");
+        thinkingBody.className = "thinking-body";
+        thinkingBox.appendChild(thinkingSummary);
+        thinkingBox.appendChild(thinkingBody);
+        card.appendChild(thinkingBox);
+      }
+
+      const mdBody = document.createElement("div");
+      mdBody.className = "md-body";
+      card.appendChild(mdBody);
+
+      let metricsEl = null, errorEl = null;
+      if (role === "assistant") {
+        metricsEl = document.createElement("div");
+        metricsEl.className = "metrics";
+        metricsEl.style.display = "none";
+        card.appendChild(metricsEl);
+
+        errorEl = document.createElement("div");
+        errorEl.className = "error-banner";
+        errorEl.style.display = "none";
+        card.appendChild(errorEl);
+      }
+
+      els.messages.appendChild(card);
+      els.messages.scrollTop = els.messages.scrollHeight;
+      return { card, headMeta: head.lastChild, thinkingBox, thinkingSummary, thinkingBody, mdBody, metricsEl, errorEl };
+    }
+
+    function updateMetrics(ui, info) {
+      const parts = [];
+      if (info.ttftMs != null) parts.push("TTFT " + info.ttftMs.toFixed(0) + " ms");
+      if (info.decodeTps != null) parts.push("decode " + info.decodeTps.toFixed(2) + " tok/s");
+      if (info.promptTokens != null || info.completionTokens != null) {
+        parts.push("tokens " + (info.promptTokens ?? "?") + " in / " + (info.completionTokens ?? "?") + " out");
+      }
+      if (info.acceptance != null) parts.push("spec acc " + (info.acceptance * 100).toFixed(1) + "%");
+      if (info.wallS != null) parts.push("wall " + info.wallS.toFixed(2) + " s");
+      if (info.finishReason) parts.push("finish " + info.finishReason);
+      if (parts.length) {
+        ui.metricsEl.style.display = "flex";
+        ui.metricsEl.textContent = parts.join("   |   ");
+      }
+    }
+
+    async function sendMessage() {
+      const promptText = els.promptInput.value.trim();
+      if (!promptText && !state.pendingImage) return;
+      const model = els.modelSelect.value.trim();
+      if (!model) {
+        alert("No model selected. Click Refresh once the server is up.");
+        return;
+      }
+
+      const imageUrl = state.pendingImage ? state.pendingImage.dataUrl : null;
+      const userContent = imageUrl
+        ? [{ type: "text", text: promptText || "Describe this image." }, { type: "image_url", image_url: { url: imageUrl } }]
+        : promptText;
+
+      const userMsg = { role: "user", content: userContent };
+      state.history.push(userMsg);
+
+      const userUi = appendMessageCard("user", imageUrl);
+      userUi.mdBody.innerHTML = renderMarkdown(promptText || "(image)");
+
+      els.promptInput.value = "";
+      clearPendingImage();
+
+      const ui = appendMessageCard("assistant", null);
+      ui.headMeta.textContent = model;
+
+      const reqMessages = [];
+      const sysText = els.systemPrompt.value.trim();
+      if (sysText) reqMessages.push({ role: "system", content: sysText });
+      reqMessages.push(...state.history);
+
+      const body = {
+        model,
+        messages: reqMessages,
+        temperature: Number(els.temperature.value || 0.6),
+        stream: true,
+        stream_options: { include_usage: true },
+      };
+      const maxTok = Number(els.maxTokens.value);
+      if (Number.isFinite(maxTok) && maxTok > 0) {
+        body.max_tokens = maxTok;
+      }
+      const effort = els.reasoningEffort.value;
+      if (effort) body.reasoning_effort = effort;
+
+      state.controller = new AbortController();
+      els.sendBtn.disabled = true;
+      els.stopBtn.disabled = false;
+
+      const t0 = performance.now();
+      let tFirst = null;
+      let reasoningText = "";
+      let contentText = "";
+      let chunks = 0;
+      let usage = {};
+      let timings = {};
+      let finishReason = null;
+
+      try {
+        const res = await fetch(requestUrl(apiBase(), "/v1/chat/completions"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+          signal: state.controller.signal,
+        });
+        if (!res.ok) {
+          const errText = await res.text();
+          throw new Error("HTTP " + res.status + ": " + errText);
+        }
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        let renderScheduled = false;
+
+        const flushRender = () => {
+          renderScheduled = false;
+          if (reasoningText) {
+            ui.thinkingBox.style.display = "block";
+            ui.thinkingSummary.textContent = "Reasoning (" + reasoningText.length + " chars)";
+            ui.thinkingBody.textContent = reasoningText;
+          }
+          ui.mdBody.innerHTML = renderMarkdown(contentText);
+          const now = performance.now();
+          const wallS = (now - t0) / 1000;
+          const ttftMs = tFirst != null ? (tFirst - t0) : null;
+          const decodeWindowS = tFirst != null ? Math.max((now - tFirst) / 1000, 1e-4) : null;
+          const compToks = usage.completion_tokens ?? chunks;
+          const decodeTps = timings.predicted_per_second
+            ?? (decodeWindowS && compToks > 1 ? (compToks - 1) / decodeWindowS : null);
+          const acceptance = timings.draft_n ? (timings.draft_n_accepted || 0) / timings.draft_n : null;
+          updateMetrics(ui, {
+            ttftMs,
+            decodeTps,
+            promptTokens: usage.prompt_tokens,
+            completionTokens: usage.completion_tokens,
+            acceptance,
+            wallS,
+            finishReason,
+          });
+          els.messages.scrollTop = els.messages.scrollHeight;
+        };
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split(/\r?\n/);
+          buffer = lines.pop() || "";
+
+          for (const rawLine of lines) {
+            const line = rawLine.trim();
+            if (!line.startsWith("data:")) continue;
+            const payload = line.slice(5).trim();
+            if (payload === "[DONE]") continue;
+            let ev;
+            try { ev = JSON.parse(payload); } catch (_) { continue; }
+            if (ev.usage) usage = ev.usage;
+            if (ev.timings) timings = ev.timings;
+            for (const ch of ev.choices || []) {
+              if (ch.finish_reason) finishReason = ch.finish_reason;
+              const d = ch.delta || {};
+              const rPiece = d.reasoning_content || d.reasoning || "";
+              const cPiece = d.content || "";
+              if (rPiece || cPiece) {
+                if (tFirst === null) tFirst = performance.now();
+                chunks++;
+                reasoningText += rPiece;
+                contentText += cPiece;
+              }
+            }
+          }
+          if (!renderScheduled) {
+            renderScheduled = true;
+            requestAnimationFrame(flushRender);
+          }
+        }
+        flushRender();
+        state.history.push({ role: "assistant", content: contentText });
+      } catch (err) {
+        if (err.name === "AbortError") {
+          ui.errorEl.style.display = "block";
+          ui.errorEl.textContent = "Stopped by user.";
+        } else {
+          ui.errorEl.style.display = "block";
+          ui.errorEl.textContent = String(err.message || err);
+        }
+      } finally {
+        state.controller = null;
+        els.sendBtn.disabled = false;
+        els.stopBtn.disabled = true;
+        refreshMemBadge(apiBase());
+      }
+    }
+
+    function clearPendingImage() {
+      state.pendingImage = null;
+      els.imageInput.value = "";
+      els.attachPreview.classList.remove("active");
+    }
+
+    els.attachBtn.addEventListener("click", () => els.imageInput.click());
+    els.clearAttachBtn.addEventListener("click", clearPendingImage);
+    els.imageInput.addEventListener("change", () => {
+      const file = els.imageInput.files && els.imageInput.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        state.pendingImage = { name: file.name, dataUrl: reader.result };
+        els.attachThumb.src = reader.result;
+        els.attachName.textContent = file.name;
+        els.attachPreview.classList.add("active");
+      };
+      reader.readAsDataURL(file);
+    });
+
+    els.refreshBtn.addEventListener("click", refreshConnection);
+    els.scanBtn.addEventListener("click", scanEndpoints);
+    els.baseUrl.addEventListener("change", refreshConnection);
+    els.maxTokens.addEventListener("change", () => {
+      localStorage.setItem("lab.chatHarness.maxTokens", els.maxTokens.value);
+    });
+    els.sendBtn.addEventListener("click", sendMessage);
+    els.stopBtn.addEventListener("click", () => state.controller && state.controller.abort());
+    els.clearBtn.addEventListener("click", () => {
+      if (state.controller) state.controller.abort();
+      state.history = [];
+      els.messages.querySelectorAll(".msg").forEach((n) => n.remove());
+      if (els.emptyState) els.emptyState.style.display = "block";
+    });
+    els.promptInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        sendMessage();
+      }
+    });
+    document.querySelectorAll("button.preset").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        els.promptInput.value = btn.dataset.prompt || "";
+        els.promptInput.focus();
+      });
+    });
+
+    refreshConnection();
+    scanEndpoints();
+  </script>
+</body>
+</html>
