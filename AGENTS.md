@@ -58,7 +58,9 @@ Run `mise tasks` for the list. From the repo root:
 | `mise run find -- <flags>` | Rank models for the machine `whichllm` detects |
 | `mise run registry` | Clone or update the recipe registry into `.registry/` |
 | `mise run new -- <slug>` | Create `models/<slug>/` from the template |
+| `mise run serve -- [start\|stop\|status]` | Start, stop, or inspect the default fastest model server (`DEFAULT_MODEL`, overridable with `MODEL=<slug>`) |
 | `mise run chat` | Start the local HTML/JS chat client (`http://127.0.0.1:8088/`) |
+| `mise run report` | Generate SVG benchmark charts in `docs/charts/` from `models/*/` data |
 | `mise run gpu` | Show what is on the GPU and how much memory is free |
 | `mise run skill-update` | Re-vendor the skill from upstream |
 
@@ -231,7 +233,7 @@ Every report on a model starts with the results table from `PLAN.md`: metric, ba
 - Use medians, and label single runs as single runs.
 - Say which harness and settings each number came from. Numbers measured with thinking on and off, or cold and warm, are not comparable.
 - Say plainly when a stage was skipped or a gate was done by hand.
-- Update the `## Current results` table in `README.md` whenever a model is added, advances a stage, or records new best numbers, keeping it a simple, concise Markdown summary table (short headline numbers per column; full configs, gates, and caveats stay in `PLAN.md`).
+- Update the `## Current results` table in `README.md` whenever a model is added, advances a stage, or records new best numbers, keeping it a simple, concise Markdown summary table (short headline numbers per column; full configs, gates, and caveats stay in `PLAN.md`). Run `mise run report` (or follow `.agents/skills/publish-results/SKILL.md`) to refresh `docs/charts/*.svg`, the recipe breakdown in `README.md`, and GitHub repo metadata.
 
 ## Safety and hygiene
 
@@ -245,6 +247,6 @@ Every report on a model starts with the results table from `PLAN.md`: metric, ba
 ## Using the skill
 
 - Claude Code loads it automatically from `.claude/skills/inference-optimisation/`.
-- The spec skills (`spec-extract`, `spec-refactor`, `verify-deploy`) live in `.agents/skills/` and are linked into `.claude/skills/` so Claude Code loads them too. They maintain `docs/specs/` and `docs/decisions.jsonl`.
+- The spec and publishing skills (`spec-extract`, `spec-refactor`, `verify-deploy`, `publish-results`) live in `.agents/skills/` and are linked into `.claude/skills/` so Claude Code loads them too. The spec skills maintain `docs/specs/` and `docs/decisions.jsonl`, and `publish-results` guides chart generation, `README.md` updates, GitHub metadata, and upstream backports.
 - Other agents: read `.claude/skills/inference-optimisation/SKILL.md` before tuning, and its `references/` files when it points to them.
 - The skill is a vendored copy. `UPSTREAM` in its directory records the source commit. Do not edit it in place; change it upstream and run `mise run skill-update`, then review the diff, since its scripts launch servers.

@@ -3,30 +3,46 @@
 # machine actually has, write it to .local/machine.env (gitignored), and update README.md with the
 # machine detected by whichllm.
 #
-#   cap = memory available with no model loaded  -  reserve
+#   Darwin unified: cap = Metal wired limit - reserve (macOS compresses/swaps idle desktop apps)
+#   Linux / NVIDIA: cap = memory available with no model loaded - reserve
 #   reserve = the larger of 4 GiB and 5% of total
 #
-# Unified memory: "available" is system memory available.
+# Unified memory: "available" is system memory available; Darwin Metal limit defaults to 75% (67% < 36 GiB)
+# unless iogpu.wired_limit_mb is set.
 # Discrete GPU: "available" is the card's free memory as nvidia-smi reports it.
 # Re-run with --force after changing what else runs on the machine.
-# Pass --no-readme to skip updating README.md.
+# Pass --cap <GiB> to set an explicit cap, or --no-readme to skip updating README.md.
 set -euo pipefail
 : "${LAB_ROOT:?run this through mise: mise run init}"
 out="$LAB_ROOT/.local/machine.env"
 readme="$LAB_ROOT/README.md"
 force=no
 update_readme=yes
+cap_override=""
 
-for arg in "$@"; do
-  case "$arg" in
-    --force) force=yes ;;
-    --no-readme) update_readme=no ;;
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --force) force=yes; shift ;;
+    --no-readme) update_readme=no; shift ;;
+    --cap)
+      cap_override=${2:?--cap requires an integer GiB value}
+      shift 2
+      ;;
+    --cap=*)
+      cap_override=${1#--cap=}
+      shift
+      ;;
     *)
-      echo "usage: mise run init [-- --force] [-- --no-readme]" >&2
+      echo "usage: mise run init [-- --force] [-- --no-readme] [-- --cap <GiB>]" >&2
       exit 2
       ;;
   esac
 done
+
+if [ -n "$cap_override" ] && { ! [[ "$cap_override" =~ ^[0-9]+$ ]] || [ "$cap_override" -le 0 ]; }; then
+  echo "--cap must be a positive integer GiB value (got: $cap_override)" >&2
+  exit 2
+fi
 
 update_readme_from_whichllm() {
   local cap="$1"
@@ -137,7 +153,7 @@ PY
   echo "updated README.md with detected machine"
 }
 
-if [ -f "$out" ] && [ "$force" = no ]; then
+if [ -f "$out" ] && [ "$force" = no ] && [ -z "$cap_override" ]; then
   echo ".local/machine.env already exists:"; sed 's/^/  /' "$out"
   echo "re-measure with: mise run init -- --force"
   if [ "$update_readme" = yes ] && [ -f "$readme" ] && grep -q '\*Not initialized yet\.\*' "$readme"; then
@@ -210,7 +226,24 @@ else
 fi
 
 reserve_gib=$(awk -v t="$total_gib" 'BEGIN{r=t*0.05; if (r<4) r=4; printf "%.1f", r}')
-cap_gib=$(awk -v a="$avail_gib" -v r="$reserve_gib" 'BEGIN{c=int(a-r); print (c>0)?c:0}')
+metal_limit_gib=""
+if [ "$(uname -s)" = Darwin ] && [ "$kind" = unified ]; then
+  wired_mib=$(sysctl -n iogpu.wired_limit_mb 2>/dev/null || echo 0)
+  if [[ "$wired_mib" =~ ^[0-9]+$ ]] && [ "$wired_mib" -gt 0 ]; then
+    metal_limit_gib=$(awk -v m="$wired_mib" 'BEGIN{printf "%.1f", m/1024}')
+  else
+    metal_limit_gib=$(awk -v t="$total_gib" 'BEGIN{f=(t>=36)?0.75:0.67; printf "%.1f", t*f}')
+  fi
+  cap_gib=$(awk -v m="$metal_limit_gib" -v r="$reserve_gib" 'BEGIN{c=int(m-r); print (c>0)?c:0}')
+  cap_formula="Metal wired limit ($metal_limit_gib GiB) - reserve ($reserve_gib GiB), rounded down"
+else
+  cap_gib=$(awk -v a="$avail_gib" -v r="$reserve_gib" 'BEGIN{c=int(a-r); print (c>0)?c:0}')
+  cap_formula="available with no model loaded ($avail_gib GiB) - reserve ($reserve_gib GiB), rounded down"
+fi
+if [ -n "$cap_override" ]; then
+  cap_gib=$cap_override
+  cap_formula="explicit --cap override ($cap_gib GiB)"
+fi
 if [ "$cap_gib" -le 0 ]; then
   echo "computed cap is not positive (available $avail_gib GiB, reserve $reserve_gib GiB)" >&2
   exit 1
@@ -219,21 +252,30 @@ fi
 others=$(docker ps --format '{{.Names}}' 2>/dev/null | tr '\n' ' ' || true)
 
 mkdir -p "$LAB_ROOT/.local"
-cat > "$out" <<EOF
+{
+  cat <<EOF
 # Written by \`mise run init\` on $(date +%F). Re-measure with: mise run init -- --force
 # Local to this checkout. Git ignores it. Do not copy it into a tracked file.
-# cap = available with no model loaded ($avail_gib GiB) - reserve ($reserve_gib GiB), rounded down
+# cap = $cap_formula
 LAB_MEM_CAP_GIB=$cap_gib
 LAB_MEM_KIND=$kind
 LAB_MEM_TOTAL_GIB=$total_gib
 LAB_MEM_AVAILABLE_IDLE_GIB=$avail_gib
+EOF
+  [ -n "$metal_limit_gib" ] && echo "LAB_MEM_METAL_LIMIT_GIB=$metal_limit_gib"
+  cat <<EOF
 LAB_MEM_RESERVE_GIB=$reserve_gib
 LAB_MEM_MEASURED=$(date +%F)
 LAB_MEM_CACHES_DROPPED=$dropped
 LAB_MEM_OTHER_CONTAINERS="${others% }"
 EOF
+} > "$out"
 
-echo "$kind memory, $total_gib GiB total, $avail_gib GiB available with no model loaded"
+if [ -n "$metal_limit_gib" ]; then
+  echo "$kind memory, $total_gib GiB total, $metal_limit_gib GiB Metal wired limit, $avail_gib GiB immediately free"
+else
+  echo "$kind memory, $total_gib GiB total, $avail_gib GiB available with no model loaded"
+fi
 echo "memory cap for model runs: $cap_gib GiB  (written to .local/machine.env, not committed)"
 update_readme_from_whichllm "$cap_gib"
 [ "$dropped" = no ] && echo "note: did not drop caches; if a model server was stopped recently the number may be low"

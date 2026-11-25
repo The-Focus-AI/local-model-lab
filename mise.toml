@@ -7,6 +7,8 @@ uv = "latest"
 [env]
 LAB_ROOT = "{{config_root}}"
 LAB_SKILL = "{{config_root}}/.claude/skills/inference-optimisation"
+# Set to your fastest qualified model slug in a machine fork, e.g. "my-fastest-model".
+DEFAULT_MODEL = ""
 # whichllm detects the machine it is run on (used by mise run hardware, find, and init).
 WHICHLLM_SPEC = "git+https://github.com/wschenk/whichllm@6062dceced482452a0dfa8969fb2ddf9de154b58"
 # Memory cap written by `mise run init` into .local/machine.env (gitignored). Scripts source it;
@@ -65,11 +67,19 @@ description = "Theoretical ceilings from a model-size JSON: mise run ceiling -- 
 dir = "{{cwd}}"
 run = 'python3 "$LAB_SKILL/scripts/ceiling.py"'
 
-# ---- interactive testing ----------------------------------------------------------------------
+# ---- interactive testing & reporting ----------------------------------------------------------
+
+[tasks.serve]
+description = "Start/stop/status the default fastest model server (set DEFAULT_MODEL or pass MODEL=<slug>; pass -- start|stop|status)"
+run = 'bash -c '\''m="${MODEL:-$DEFAULT_MODEL}"; [ -n "$m" ] || { echo "set DEFAULT_MODEL in mise.toml or pass MODEL=<slug>" >&2; exit 2; }; exec bash "$LAB_ROOT/models/$m/scripts/serve.sh" "$@"'\'' _'
 
 [tasks.chat]
 description = "Start the local HTML/JS chat client (default http://127.0.0.1:8088/; pass -- --port N or --open)"
 run = 'python3 "$LAB_ROOT/scripts/chat-client.py"'
+
+[tasks.report]
+description = "Generate SVG benchmark charts in docs/charts/ from models/*/ledger.jsonl and gates JSON"
+run = 'python3 "$LAB_ROOT/scripts/render-report.py"'
 
 # ---- housekeeping -----------------------------------------------------------------------------
 
