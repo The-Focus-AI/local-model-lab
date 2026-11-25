@@ -86,6 +86,8 @@ def engine_family(engine_raw: str) -> str:
         return "mtplx"
     if "ollama" in low:
         return "ollama"
+    if "exllama" in low or "tabby" in low:
+        return "other"
     if "llama" in low:
         return "llama.cpp"
     if "mlx" in low:
@@ -101,7 +103,7 @@ def short_engine_label(mise_env: dict[str, str]) -> str:
         ver = ref.lstrip("v") if ref else ""
         return f"mtplx {ver}".strip()
     if fam == "llama.cpp":
-        return "llama.cpp (Metal)"
+        return "llama.cpp (Metal)" if sys.platform == "darwin" else "llama.cpp"
     if fam == "mlx-vlm":
         m_vlm = re.search(r"mlx-vlm==([0-9.]+)", ref)
         if m_vlm:

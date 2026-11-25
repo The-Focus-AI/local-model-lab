@@ -80,13 +80,16 @@ case "$cmd" in
   ab)
     [ $# -ge 1 ] || { echo "usage: mise run ab -- ctl-a cand ctl-b" >&2; exit 2; }
     for n in "$@"; do check_cap "configs/$n.json"; done
-    take_lock
-    trap release_lock EXIT INT TERM
-    # queue.sh takes the same lock with flock(1), which macOS does not have; .local/bin/flock is a
-    # machine-local shim (gitignored). Exclusion still holds: this script already holds LOCK.d.
-    if ! command -v flock >/dev/null 2>&1 && [ -x "$LAB_ROOT/.local/bin/flock" ]; then
-      PATH="$LAB_ROOT/.local/bin:$PATH"
-      export PATH
+    # queue.sh takes the lock itself with flock(1). Where flock exists, taking it here as well would
+    # deadlock (queue.sh opens the lock file again). Where it does not (macOS), hold the lock
+    # directory here and give queue.sh the machine-local shim .local/bin/flock (gitignored).
+    if ! command -v flock >/dev/null 2>&1; then
+      take_lock
+      trap release_lock EXIT INT TERM
+      if [ -x "$LAB_ROOT/.local/bin/flock" ]; then
+        PATH="$LAB_ROOT/.local/bin:$PATH"
+        export PATH
+      fi
     fi
     bash "$LAB_SKILL/scripts/queue.sh" "$@"
     exit $?
