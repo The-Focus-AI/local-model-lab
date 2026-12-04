@@ -86,8 +86,6 @@ def engine_family(engine_raw: str) -> str:
         return "mtplx"
     if "ollama" in low:
         return "ollama"
-    if "exllama" in low or "tabby" in low:
-        return "other"
     if "llama" in low:
         return "llama.cpp"
     if "mlx" in low:
@@ -103,11 +101,14 @@ def short_engine_label(mise_env: dict[str, str]) -> str:
         ver = ref.lstrip("v") if ref else ""
         return f"mtplx {ver}".strip()
     if fam == "llama.cpp":
-        return "llama.cpp (Metal)" if sys.platform == "darwin" else "llama.cpp"
+        return "llama.cpp (Metal)"
     if fam == "mlx-vlm":
         m_vlm = re.search(r"mlx-vlm==([0-9.]+)", ref)
         if m_vlm:
             return f"mlx-vlm {m_vlm.group(1)}"
+        m_lm = re.search(r"mlx-lm==([0-9.]+)", ref)
+        if m_lm:
+            return f"mlx-lm {m_lm.group(1)}"
         m_sha = re.search(r"@([0-9a-f]{7,40})", ref)
         if m_sha:
             return f"mlx-vlm ({m_sha.group(1)[:8]})"
@@ -183,10 +184,10 @@ def load_gates(model_dir: Path) -> dict[str, str]:
 def _thinking_label(extra_body: dict) -> str:
     if not extra_body:
         return "thinking on"
-    if extra_body.get("enable_thinking") is False or extra_body.get("reasoning_effort") == "none":
+    if extra_body.get("enable_thinking") is False or extra_body.get("reasoning_effort") in ("none", "off"):
         return "thinking off"
     kw = extra_body.get("chat_template_kwargs") or {}
-    if kw.get("enable_thinking") is False:
+    if kw.get("enable_thinking") is False or kw.get("reasoning_effort") in ("none", "off"):
         return "thinking off"
     return "thinking on"
 
