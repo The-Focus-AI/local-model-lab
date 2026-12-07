@@ -3,13 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Local Model Lab — Chat &amp; Streaming Test Harness</title>
+  <title>Local Model Lab — Chat &amp; Coding Agent</title>
   <style>
     :root {
-      --bg: #0f1117;
-      --panel: #161b24;
-      --panel-2: #1c2330;
-      --border: #2a3446;
+      --bg: #0d1117;
+      --panel: #151b23;
+      --panel-2: #1c2430;
+      --panel-3: #222c3a;
+      --border: #2b3545;
       --text: #e6edf3;
       --muted: #8b949e;
       --accent: #58a6ff;
@@ -17,67 +18,40 @@
       --ok: #3fb950;
       --warn: #d29922;
       --err: #f85149;
-      --code-bg: #0b0e14;
-      --user-bg: #1b2838;
-      --assistant-bg: #161b24;
+      --code-bg: #090d13;
+      --user-bg: #172536;
+      --assistant-bg: #151b23;
       --radius: 10px;
-      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sidebar-w: 310px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
       --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
     }
 
     * { box-sizing: border-box; }
 
-    body {
+    html, body {
       margin: 0;
+      padding: 0;
+      height: 100%;
       font-family: var(--sans);
       background: var(--bg);
       color: var(--text);
-      height: 100vh;
-      display: flex;
-      flex-direction: column;
       overflow: hidden;
     }
 
-    header {
-      background: var(--panel);
-      border-bottom: 1px solid var(--border);
-      padding: 10px 16px;
+    body {
       display: flex;
       flex-direction: column;
-      gap: 8px;
     }
 
-    .row {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 10px;
-    }
-
-    .brand {
-      font-weight: 700;
-      font-size: 14px;
-      letter-spacing: 0.02em;
-      margin-right: 6px;
-      white-space: nowrap;
-    }
-
-    label.field {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      font-size: 12px;
-      color: var(--muted);
-    }
-
-    input, select, textarea, button {
+    button, input, select, textarea {
       font-family: inherit;
       font-size: 13px;
       color: var(--text);
       background: var(--panel-2);
       border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 5px 9px;
+      border-radius: 7px;
+      padding: 6px 10px;
       outline: none;
     }
 
@@ -85,124 +59,392 @@
       border-color: var(--accent);
     }
 
-    input[type="number"] { width: 76px; }
-    #baseUrl { width: 210px; font-family: var(--mono); font-size: 12px; }
-    #modelSelect { min-width: 220px; font-family: var(--mono); font-size: 12px; }
-
     button {
       cursor: pointer;
-      transition: background 0.15s, border-color 0.15s;
       font-weight: 500;
+      transition: background 0.12s, border-color 0.12s, opacity 0.12s;
+      white-space: nowrap;
     }
-    button:hover:not(:disabled) { border-color: var(--accent); background: #222b3a; }
-    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    button:hover:not(:disabled) {
+      border-color: var(--accent);
+      background: var(--panel-3);
+    }
+    button:disabled {
+      opacity: 0.48;
+      cursor: not-allowed;
+    }
     button.primary {
       background: #1f6feb;
       border-color: #388bfd;
       color: #fff;
     }
-    button.primary:hover:not(:disabled) { background: #388bfd; }
+    button.primary:hover:not(:disabled) {
+      background: #388bfd;
+    }
     button.danger {
-      background: rgba(248, 81, 73, 0.16);
+      background: rgba(248, 81, 73, 0.15);
       border-color: var(--err);
-      color: #ff948e;
+      color: #ff9c97;
     }
-    button.pill {
-      font-size: 12px;
-      padding: 3px 9px;
-      border-radius: 999px;
+    button.danger:hover:not(:disabled) {
+      background: rgba(248, 81, 73, 0.28);
+    }
+    button.ghost {
+      background: transparent;
+      border-color: transparent;
+      color: var(--muted);
+      padding: 4px 8px;
+    }
+    button.ghost:hover:not(:disabled) {
+      color: var(--text);
       background: var(--panel-2);
+      border-color: var(--border);
     }
-
-    .ep-row {
-      gap: 8px;
-      align-items: center;
-    }
-    .ep-list {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-      align-items: center;
-    }
-    button.ep-pill {
+    button.chip {
+      font-size: 12px;
+      padding: 4px 10px;
+      border-radius: 999px;
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      font-size: 11.5px;
-      padding: 3px 9px;
-      color: var(--muted);
     }
-    button.ep-pill .dot {
-      width: 7px;
-      height: 7px;
-      flex-shrink: 0;
-    }
-    button.ep-pill.online { color: var(--text); }
-    button.ep-pill.online .dot { background: var(--ok); }
-    button.ep-pill.empty { color: var(--text); }
-    button.ep-pill.empty .dot { background: var(--warn); }
-    button.ep-pill.offline { opacity: 0.72; }
-    button.ep-pill.offline .dot { background: var(--muted); }
-    button.ep-pill.active {
+    button.chip.active {
       border-color: var(--accent);
       background: var(--accent-dim);
-      color: var(--text);
-    }
-    .ep-count {
-      font-family: var(--mono);
-      font-size: 10.5px;
-      color: var(--muted);
     }
 
-    .cors-hint {
-      display: none;
-      padding: 6px 10px;
-      border-radius: 6px;
-      background: rgba(210, 153, 34, 0.12);
-      border: 1px solid var(--warn);
-      color: #f0c674;
-      font-size: 12px;
-      line-height: 1.45;
-    }
-    .cors-hint a {
-      color: var(--accent);
-      font-family: var(--mono);
+    /* ---- Top Bar ---- */
+    header.topbar {
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      padding: 8px 14px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      z-index: 20;
     }
 
-    .status-badge {
+    .brand {
+      font-weight: 700;
+      font-size: 13.5px;
+      letter-spacing: 0.01em;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      margin-right: 4px;
+      white-space: nowrap;
+    }
+
+    .status-pill {
       display: inline-flex;
       align-items: center;
       gap: 6px;
       font-size: 12px;
-      padding: 3px 10px;
+      padding: 4px 10px;
       border-radius: 999px;
       background: var(--panel-2);
       border: 1px solid var(--border);
+      max-width: 240px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
     .dot {
       width: 8px;
       height: 8px;
       border-radius: 50%;
       background: var(--muted);
+      flex-shrink: 0;
     }
-    .status-badge.ok .dot { background: var(--ok); }
-    .status-badge.warn .dot { background: var(--warn); }
-    .status-badge.err .dot { background: var(--err); }
+    .status-pill.ok .dot { background: var(--ok); }
+    .status-pill.warn .dot { background: var(--warn); }
+    .status-pill.err .dot { background: var(--err); }
 
-    details.sys-box {
+    #modelSelect {
+      min-width: 240px;
+      max-width: 380px;
+      flex: 1 1 240px;
+      font-family: var(--mono);
       font-size: 12px;
+    }
+
+    .spacer { flex: 1 1 auto; }
+
+    .toast-inline {
+      font-size: 11.5px;
+      color: var(--accent);
+      opacity: 0;
+      transition: opacity 0.2s;
+      white-space: nowrap;
+    }
+    .toast-inline.show { opacity: 1; }
+
+    /* ---- App Shell ---- */
+    .shell {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      position: relative;
+    }
+
+    /* ---- Sidebar ---- */
+    aside.sidebar {
+      width: var(--sidebar-w);
+      flex-shrink: 0;
+      background: var(--panel);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      z-index: 15;
+    }
+    body.sidebar-collapsed aside.sidebar {
+      display: none;
+    }
+
+    .ws-box {
+      padding: 10px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .ws-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+    }
+    .ws-default-link {
+      font-size: 10.5px;
+      text-transform: none;
+      letter-spacing: normal;
+      padding: 1px 7px;
+      border-radius: 5px;
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid var(--border);
+    }
+    .ws-default-link:hover:not(:disabled) {
+      color: var(--text);
+    }
+    .ws-input-row {
+      display: flex;
+      gap: 6px;
+    }
+    .ws-input-row input {
+      flex: 1;
+      min-width: 0;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      padding: 5px 7px;
+    }
+    .ws-actions {
+      display: flex;
+      gap: 6px;
+    }
+    .ws-actions button {
+      font-size: 11.5px;
+      padding: 4px 8px;
+      flex: 1;
+    }
+
+    .side-tabs {
+      display: flex;
+      border-bottom: 1px solid var(--border);
+      background: var(--panel);
+    }
+    .side-tab {
+      flex: 1;
+      border: none;
+      border-bottom: 2px solid transparent;
+      border-radius: 0;
+      background: transparent;
+      color: var(--muted);
+      padding: 8px 10px;
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+    .side-tab.active {
+      color: var(--text);
+      border-bottom-color: var(--accent);
+      background: rgba(88, 166, 255, 0.06);
+    }
+
+    .side-pane {
+      flex: 1;
+      min-height: 0;
+      display: none;
+      flex-direction: column;
+    }
+    .side-pane.active { display: flex; }
+
+    .side-toolbar {
+      padding: 8px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      border-bottom: 1px solid var(--border);
+      font-size: 11.5px;
       color: var(--muted);
     }
-    details.sys-box summary {
-      cursor: pointer;
-      user-select: none;
+    .side-toolbar button {
+      font-size: 11.5px;
+      padding: 4px 9px;
     }
-    details.sys-box textarea {
-      width: 100%;
-      margin-top: 6px;
-      min-height: 54px;
-      resize: vertical;
+
+    .side-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .file-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 5px 8px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-family: var(--mono);
       font-size: 12px;
+      color: var(--text);
+      border: 1px solid transparent;
+    }
+    .file-item:hover {
+      background: var(--panel-2);
+      border-color: var(--border);
+    }
+    .file-item.is-dir {
+      color: var(--muted);
+      cursor: default;
+    }
+    .file-item.active {
+      background: var(--accent-dim);
+      border-color: var(--accent);
+    }
+    .file-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .file-meta {
+      font-size: 10.5px;
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+
+    .thread-item {
+      padding: 7px 9px;
+      border-radius: 7px;
+      border: 1px solid transparent;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .thread-item:hover {
+      background: var(--panel-2);
+      border-color: var(--border);
+    }
+    .thread-item.active {
+      background: var(--accent-dim);
+      border-color: var(--accent);
+    }
+    .thread-title {
+      font-size: 12.5px;
+      font-weight: 500;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .thread-sub {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .thread-del {
+      font-size: 10.5px;
+      padding: 1px 6px;
+      border-radius: 4px;
+    }
+
+    /* ---- Inline File Drawer ---- */
+    .file-drawer {
+      border-top: 1px solid var(--border);
+      background: var(--code-bg);
+      display: none;
+      flex-direction: column;
+      height: 46%;
+      min-height: 180px;
+    }
+    .file-drawer.open { display: flex; }
+    .file-drawer-head {
+      padding: 6px 10px;
+      background: var(--panel-2);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+    }
+    .file-drawer-title {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .file-drawer-actions {
+      display: flex;
+      gap: 4px;
+      align-items: center;
+    }
+    .file-drawer-actions button,
+    .file-drawer-actions a {
+      font-size: 11px;
+      padding: 2px 7px;
+      border-radius: 5px;
+      text-decoration: none;
+      color: var(--text);
+      background: var(--panel-3);
+      border: 1px solid var(--border);
+    }
+    .file-drawer-actions a:hover { border-color: var(--accent); }
+    #fileEditor {
+      flex: 1;
+      width: 100%;
+      border: none;
+      border-radius: 0;
+      background: var(--code-bg);
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.45;
+      padding: 8px 10px;
+      resize: none;
+    }
+
+    /* ---- Main Chat Pane ---- */
+    .main-col {
+      flex: 1;
+      min-width: 0;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
     }
 
     #messages {
@@ -216,20 +458,55 @@
 
     .empty-state {
       margin: auto;
-      max-width: 560px;
-      text-align: center;
-      color: var(--muted);
-      font-size: 14px;
-      line-height: 1.6;
+      max-width: 660px;
+      width: 100%;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 22px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
     }
-    .empty-state code {
-      font-family: var(--mono);
+    .empty-state h2 {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 600;
+    }
+    .empty-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 8px;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+    .empty-kv {
       background: var(--panel-2);
-      padding: 2px 6px;
-      border-radius: 4px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+    }
+    .empty-kv strong {
+      display: block;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      margin-bottom: 3px;
+    }
+    .empty-kv code {
+      font-family: var(--mono);
       color: var(--text);
+      font-size: 12px;
+      word-break: break-all;
+    }
+    .preset-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
     }
 
+    /* ---- Message Cards ---- */
     .msg {
       max-width: 920px;
       width: 100%;
@@ -241,23 +518,35 @@
     }
     .msg.user {
       background: var(--user-bg);
-      border-color: #2c435d;
+      border-color: #2b4460;
     }
 
     .msg-header {
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 10px;
       font-size: 11px;
       text-transform: uppercase;
       letter-spacing: 0.06em;
       color: var(--muted);
       margin-bottom: 8px;
     }
+    .msg-header-right {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      text-transform: none;
+      letter-spacing: normal;
+    }
+    .msg-copy-btn {
+      font-size: 11px;
+      padding: 2px 8px;
+    }
 
     .msg-image {
-      max-width: 240px;
-      max-height: 180px;
+      max-width: 260px;
+      max-height: 190px;
       border-radius: 6px;
       border: 1px solid var(--border);
       margin-bottom: 8px;
@@ -268,7 +557,7 @@
       margin-bottom: 10px;
       border: 1px solid var(--border);
       border-radius: 8px;
-      background: #11161f;
+      background: #10151d;
       padding: 6px 10px;
     }
     details.thinking-box summary {
@@ -293,6 +582,18 @@
       line-height: 1.6;
       word-wrap: break-word;
     }
+    .md-body.is-streaming::after {
+      content: "▍";
+      display: inline-block;
+      margin-left: 2px;
+      color: var(--accent);
+      animation: blink 1s steps(2, start) infinite;
+    }
+    @keyframes blink { to { opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) {
+      .md-body.is-streaming::after { animation: none; }
+    }
+
     .md-body > *:first-child { margin-top: 0; }
     .md-body > *:last-child { margin-bottom: 0; }
     .md-body p { margin: 0 0 10px; }
@@ -300,9 +601,9 @@
       margin: 14px 0 8px;
       line-height: 1.3;
     }
-    .md-body h1 { font-size: 1.35em; border-bottom: 1px solid var(--border); padding-bottom: 4px; }
-    .md-body h2 { font-size: 1.2em; }
-    .md-body h3 { font-size: 1.08em; }
+    .md-body h1 { font-size: 1.32em; border-bottom: 1px solid var(--border); padding-bottom: 4px; }
+    .md-body h2 { font-size: 1.18em; }
+    .md-body h3 { font-size: 1.06em; }
     .md-body ul, .md-body ol { margin: 0 0 10px; padding-left: 22px; }
     .md-body li { margin: 3px 0; }
     .md-body blockquote {
@@ -375,16 +676,137 @@
       font-weight: 600;
     }
 
-    .metrics {
+    /* ---- Tool Cards ---- */
+    .tool-list {
       margin-top: 10px;
-      padding-top: 8px;
-      border-top: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .tool-card {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: #11161f;
+      overflow: hidden;
+    }
+    .tool-card summary {
+      list-style: none;
+      cursor: pointer;
+      padding: 7px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-family: var(--mono);
+      font-size: 12px;
+      background: #141a24;
+    }
+    .tool-card summary::-webkit-details-marker { display: none; }
+    .tool-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .tool-badge {
+      font-size: 10.5px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      flex-shrink: 0;
+    }
+    .tool-badge.streaming {
+      border-color: var(--accent);
+      color: var(--accent);
+      animation: pulseBadge 1.2s ease-in-out infinite;
+    }
+    .tool-badge.running { border-color: var(--accent); color: var(--accent); }
+    .tool-badge.waiting { border-color: var(--warn); color: #f0c674; }
+    .tool-badge.done { border-color: var(--ok); color: var(--ok); }
+    .tool-badge.declined, .tool-badge.failed { border-color: var(--err); color: #ff9c97; }
+    @keyframes pulseBadge {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.55; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .tool-badge.streaming { animation: none; }
+    }
+    .activity-pill {
+      display: none;
+      align-items: center;
+      gap: 6px;
       font-family: var(--mono);
       font-size: 11px;
+      text-transform: none;
+      letter-spacing: normal;
+      color: var(--accent);
+      background: var(--accent-dim);
+      border: 1px solid rgba(88, 166, 255, 0.35);
+      border-radius: 999px;
+      padding: 2px 9px;
+    }
+    .diff-line { display: block; }
+    .diff-add { color: #7ee787; background: rgba(63, 185, 80, 0.1); }
+    .diff-del { color: #ffa198; background: rgba(248, 81, 73, 0.1); }
+    .diff-hunk { color: #79c0ff; }
+
+    .tool-body {
+      padding: 8px 10px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .tool-section-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
       color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .tool-section-head button {
+      font-size: 10.5px;
+      padding: 1px 7px;
+    }
+    .tool-pre {
+      margin: 0;
+      padding: 8px 10px;
+      border-radius: 6px;
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 11.5px;
+      line-height: 1.45;
+      max-height: 240px;
+      overflow: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .tool-approval {
       display: flex;
       flex-wrap: wrap;
-      gap: 12px;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 8px;
+      border-radius: 6px;
+      background: rgba(210, 153, 34, 0.1);
+      border: 1px solid rgba(210, 153, 34, 0.45);
+      font-size: 12px;
+    }
+    .tool-approval button { font-size: 12px; padding: 4px 10px; }
+
+    .note-banner {
+      margin-top: 8px;
+      padding: 7px 10px;
+      border-radius: 6px;
+      background: rgba(210, 153, 34, 0.12);
+      border: 1px solid var(--warn);
+      color: #f0c674;
+      font-size: 12px;
     }
     .error-banner {
       margin-top: 8px;
@@ -398,7 +820,23 @@
       white-space: pre-wrap;
     }
 
-    footer {
+    .metrics {
+      margin-top: 10px;
+      padding-top: 8px;
+      border-top: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px 14px;
+    }
+    .ctx-ok { color: var(--ok); }
+    .ctx-warn { color: var(--warn); }
+    .ctx-err { color: var(--err); }
+
+    /* ---- Composer ---- */
+    footer.composer-wrap {
       background: var(--panel);
       border-top: 1px solid var(--border);
       padding: 10px 16px 14px;
@@ -409,18 +847,6 @@
       display: flex;
       flex-direction: column;
       gap: 8px;
-    }
-    .input-row {
-      display: flex;
-      gap: 8px;
-      align-items: flex-end;
-    }
-    #promptInput {
-      flex: 1;
-      min-height: 54px;
-      max-height: 220px;
-      resize: vertical;
-      line-height: 1.45;
     }
     .attach-preview {
       display: none;
@@ -435,145 +861,417 @@
       border-radius: 4px;
       border: 1px solid var(--border);
     }
+    .input-row {
+      display: flex;
+      gap: 8px;
+      align-items: flex-end;
+    }
+    #promptInput {
+      flex: 1;
+      min-height: 44px;
+      max-height: 220px;
+      resize: none;
+      line-height: 1.45;
+    }
+    .effort-select {
+      font-size: 12px;
+      padding: 6px 8px;
+      max-width: 150px;
+    }
+
+    /* ---- Modal ---- */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(5, 8, 12, 0.72);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 50;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      width: 100%;
+      max-width: 560px;
+      max-height: 88vh;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .modal-head {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-weight: 600;
+      font-size: 14px;
+    }
+    .modal-body {
+      padding: 14px 16px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .form-field {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      font-size: 12.5px;
+    }
+    .form-field label {
+      color: var(--muted);
+      font-weight: 500;
+    }
+    .form-field textarea {
+      min-height: 68px;
+      resize: vertical;
+      font-size: 12.5px;
+    }
+    .form-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .check-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+    }
+    .check-row input[type="checkbox"] {
+      width: auto;
+      padding: 0;
+    }
+    .modal-foot {
+      padding: 10px 16px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+
+    @media (max-width: 860px) {
+      aside.sidebar {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: 0;
+        box-shadow: 6px 0 24px rgba(0, 0, 0, 0.55);
+      }
+      .form-row { grid-template-columns: 1fr; }
+    }
   </style>
 </head>
 <body>
-  <header>
-    <div class="row">
-      <span class="brand">Local Model Lab Harness</span>
-      <label class="field">Base URL
-        <input id="baseUrl" type="text" value="http://127.0.0.1:8000" />
-      </label>
-      <label class="field">Model
-        <select id="modelSelect"></select>
-      </label>
-      <button id="refreshBtn" type="button">Refresh</button>
-      <span id="statusBadge" class="status-badge"><span class="dot"></span><span id="statusText">Checking...</span></span>
-      <span id="memBadge" class="status-badge" style="display:none;"></span>
-    </div>
-
-    <div class="row ep-row">
-      <button id="scanBtn" type="button">Scan Ports</button>
-      <div id="endpointList" class="ep-list"></div>
-    </div>
-    <div id="corsHint" class="cors-hint"></div>
-
-    <div class="row">
-      <label class="field">Reasoning effort
-        <select id="reasoningEffort">
-          <option value="none" selected>none (fast)</option>
-          <option value="minimal">minimal</option>
-          <option value="low">low</option>
-          <option value="medium">medium</option>
-          <option value="high">high</option>
-          <option value="">default (omit)</option>
-        </select>
-      </label>
-      <label class="field">Temp
-        <input id="temperature" type="number" min="0" max="2" step="0.1" value="0.6" />
-      </label>
-      <label class="field">Max tokens
-        <input id="maxTokens" type="number" min="0" max="131072" step="256" value="8192" placeholder="auto" title="Max output tokens (0 or blank = server default)" />
-      </label>
-      <button class="pill preset" type="button" data-prompt="Compare B-trees and LSM-trees for a write-heavy workload. Include a Markdown comparison table and a concise Python pseudocode example.">Markdown &amp; Table</button>
-      <button class="pill preset" type="button" data-prompt="What is 17 * 23? Show your step-by-step calculation.">Reasoning (17×23)</button>
-      <button class="pill preset" type="button" data-prompt="Write a clean Python LRU cache implementation with O(1) get and put using OrderedDict, plus a short test.">Python Code</button>
-      <button class="pill preset" type="button" data-prompt="Name three primary colors, comma separated.">Short Chat</button>
-      <button id="clearBtn" class="pill" type="button">Clear Chat</button>
-    </div>
-
-    <details class="sys-box">
-      <summary>System prompt (optional)</summary>
-      <textarea id="systemPrompt" placeholder="Optional system instruction..."></textarea>
-    </details>
+  <header class="topbar">
+    <span class="brand">Local Model Lab</span>
+    <span id="statusPill" class="status-pill warn" title="Probing local servers...">
+      <span class="dot"></span>
+      <span id="statusText">Discovering...</span>
+    </span>
+    <select id="modelSelect" title="Select active model"></select>
+    <button id="refreshBtn" type="button">Refresh</button>
+    <button id="workspaceToggleBtn" class="chip" type="button" title="Toggle workspace sidebar">Workspace</button>
+    <button id="filesModeBtn" class="chip" type="button" title="Cycle file tools mode (Off / Read / Read + Write)">Files: Read + Write</button>
+    <button id="settingsBtn" type="button">Settings</button>
+    <span id="memBadge" class="status-pill" style="display:none;"></span>
+    <span id="toastInline" class="toast-inline"></span>
   </header>
 
-  <main id="messages">
-    <div id="emptyState" class="empty-state">
-      Connected to an OpenAI-compatible local server (<code>/v1/models</code> + streaming <code>/v1/chat/completions</code>).<br />
-      Pick a preset above or type a prompt below. Supports live SSE streaming, collapsible <code>reasoning</code> output, Markdown tables &amp; code blocks, and image attachments.
-    </div>
-  </main>
+  <div class="shell">
+    <aside id="sidebar" class="sidebar">
+      <div class="ws-box">
+        <div class="ws-label">
+          <span>Workspace: <span id="wsNameTag"></span></span>
+          <button id="wsDefaultBtn" class="ws-default-link" type="button" title="Switch back to default /tmp workspace (does not delete files)">Default</button>
+        </div>
+        <div class="ws-input-row">
+          <input id="wsPathInput" type="text" placeholder="/tmp/local-model-lab-workspace" />
+          <button id="wsOpenBtn" type="button" title="Switch chat workspace to this path">Use</button>
+        </div>
+        <div class="ws-actions">
+          <button id="wsNewBtn" type="button">+ New Folder</button>
+          <button id="wsRevealBtn" type="button" title="Open workspace folder in Finder">Open in Finder</button>
+        </div>
+      </div>
 
-  <footer>
-    <div class="composer">
-      <div id="attachPreview" class="attach-preview">
-        <img id="attachThumb" alt="attachment preview" />
-        <span id="attachName"></span>
-        <button id="clearAttachBtn" type="button">Remove image</button>
+      <div class="side-tabs">
+        <button id="tabFilesBtn" class="side-tab active" type="button">Files</button>
+        <button id="tabThreadsBtn" class="side-tab" type="button">Threads</button>
       </div>
-      <div class="input-row">
-        <textarea id="promptInput" placeholder="Ask anything... (Enter to send, Shift+Enter for newline)"></textarea>
-        <input id="imageInput" type="file" accept="image/*" style="display:none;" />
-        <button id="attachBtn" type="button" title="Attach image">Image</button>
-        <button id="stopBtn" class="danger" type="button" disabled>Stop</button>
-        <button id="sendBtn" class="primary" type="button">Send</button>
+
+      <div id="paneFiles" class="side-pane active">
+        <div class="side-toolbar">
+          <span id="filesCountLabel">0 items</span>
+          <button id="filesRefreshBtn" type="button">Reload</button>
+        </div>
+        <div id="fileList" class="side-list"></div>
+        <div id="fileDrawer" class="file-drawer">
+          <div class="file-drawer-head">
+            <span id="fileDrawerTitle" class="file-drawer-title"></span>
+            <div class="file-drawer-actions">
+              <a id="filePreviewLink" href="#" target="_blank" rel="noopener noreferrer" style="display:none;">Preview</a>
+              <button id="fileQuoteBtn" type="button" title="Insert file path into composer">Quote</button>
+              <button id="fileSaveBtn" class="primary" type="button">Save</button>
+              <button id="fileCloseBtn" type="button">&times;</button>
+            </div>
+          </div>
+          <textarea id="fileEditor" spellcheck="false"></textarea>
+        </div>
+      </div>
+
+      <div id="paneThreads" class="side-pane">
+        <div class="side-toolbar">
+          <span id="threadsCountLabel">0 threads</span>
+          <button id="newChatBtn" class="primary" type="button">+ New Chat</button>
+        </div>
+        <div id="threadList" class="side-list"></div>
+      </div>
+    </aside>
+
+    <div class="main-col">
+      <main id="messages"></main>
+
+      <footer class="composer-wrap">
+        <div class="composer">
+          <div id="attachPreview" class="attach-preview">
+            <img id="attachThumb" alt="attachment preview" />
+            <span id="attachName"></span>
+            <span id="attachVisionWarn" style="color:var(--warn);display:none;">(active model may not support vision)</span>
+            <button id="clearAttachBtn" type="button">Remove</button>
+          </div>
+          <div class="input-row">
+            <textarea id="promptInput" placeholder="Message the model or ask the coding agent to build in your workspace... (Enter to send, Shift+Enter for newline)"></textarea>
+            <input id="imageInput" type="file" accept="image/*" style="display:none;" />
+            <select id="effortSelect" class="effort-select" title="Reasoning effort">
+              <option value="">Effort: default</option>
+              <option value="none">Effort: none</option>
+              <option value="minimal">Effort: minimal</option>
+              <option value="low">Effort: low</option>
+              <option value="medium">Effort: medium</option>
+              <option value="high">Effort: high</option>
+            </select>
+            <button id="attachBtn" type="button" title="Attach or paste an image">Image</button>
+            <button id="sendBtn" class="primary" type="button">Send</button>
+          </div>
+        </div>
+      </footer>
+    </div>
+  </div>
+
+  <div id="settingsModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <div class="modal">
+      <div class="modal-head">
+        <span id="settingsTitle">Settings</span>
+        <button id="settingsCloseX" class="ghost" type="button">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-field">
+          <label for="cfgExtraUrls">Extra server URLs (one per line or comma-separated; local ports are auto-scanned)</label>
+          <textarea id="cfgExtraUrls" placeholder="http://llm-box.local:8000"></textarea>
+        </div>
+        <div class="form-field">
+          <label for="cfgApiKey">Bearer API key (optional, sent to OpenAI-compatible servers)</label>
+          <input id="cfgApiKey" type="password" placeholder="sk-..." autocomplete="off" />
+        </div>
+        <div class="form-row">
+          <div class="form-field">
+            <label for="cfgTemp">Temperature (blank = server default)</label>
+            <input id="cfgTemp" type="number" min="0" max="2" step="0.1" placeholder="0.6" />
+          </div>
+          <div class="form-field">
+            <label for="cfgMaxTokens">Max tokens (0 or blank = server default)</label>
+            <input id="cfgMaxTokens" type="number" min="0" max="131072" step="256" placeholder="8192" />
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-field">
+            <label for="cfgFilesMode">Coding-agent file tools</label>
+            <select id="cfgFilesMode">
+              <option value="read+write">Read + Write</option>
+              <option value="read">Read only</option>
+              <option value="off">Off</option>
+            </select>
+          </div>
+          <div class="form-field" style="justify-content:flex-end;">
+            <label class="check-row" style="color:var(--text);padding-bottom:6px;">
+              <input id="cfgConfirmWrites" type="checkbox" />
+              Confirm before writes/edits
+            </label>
+          </div>
+        </div>
+        <div class="form-field">
+          <label for="cfgSystemPrompt">System prompt (optional)</label>
+          <textarea id="cfgSystemPrompt" placeholder="Optional system instruction..."></textarea>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button id="settingsCancelBtn" type="button">Cancel</button>
+        <button id="settingsSaveBtn" class="primary" type="button">Save &amp; Refresh</button>
       </div>
     </div>
-  </footer>
+  </div>
 
   <script>
-    const KNOWN_ENDPOINTS = [
-      { label: "Lab / vLLM :8000", url: "http://127.0.0.1:8000", kind: "openai" },
-      { label: "vLLM :8001", url: "http://127.0.0.1:8001", kind: "openai" },
-      { label: "Ollama :11434", url: "http://127.0.0.1:11434", kind: "ollama" },
-      { label: "Ollama Lab :11435", url: "http://127.0.0.1:11435", kind: "ollama" },
-      { label: "llama.cpp / MLX :8080", url: "http://127.0.0.1:8080", kind: "openai" },
-      { label: "Lab MLX :8090", url: "http://127.0.0.1:8090", kind: "openai" },
-      { label: "SGLang :30000", url: "http://127.0.0.1:30000", kind: "openai" },
-      { label: "LM Studio :1234", url: "http://127.0.0.1:1234", kind: "openai" },
+    const STORAGE_KEY = "lab.chatClient.v2";
+
+    const DEFAULT_CFG = {
+      extraUrls: "",
+      apiKey: "",
+      temperature: "0.6",
+      maxTokens: "8192",
+      systemPrompt: "",
+      effort: "",
+      filesMode: "read+write",
+      confirmWrites: true,
+      sidebarOpen: true,
+      selectedKey: "",
+    };
+
+    function loadCfg() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        return raw ? { ...DEFAULT_CFG, ...JSON.parse(raw) } : { ...DEFAULT_CFG };
+      } catch (_) {
+        return { ...DEFAULT_CFG };
+      }
+    }
+
+    function saveCfg() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state.cfg));
+      } catch (_) {}
+    }
+
+    const PRESETS = [
+      {
+        label: "Markdown & Table",
+        prompt: "Compare B-trees and LSM-trees for a write-heavy workload. Include a Markdown comparison table and a concise Python pseudocode example.",
+      },
+      {
+        label: "Reasoning (17×23)",
+        prompt: "What is 17 * 23? Show your step-by-step calculation.",
+      },
+      {
+        label: "Short Chat",
+        prompt: "Name three primary colors, comma separated.",
+      },
+      {
+        label: "Coding: Python CLI",
+        prompt: "Create a clean, tested Python CLI script `todo.py` in the workspace using only the standard library (add, list, done subcommands backed by a JSON file) along with `test_todo.py`. Inspect the workspace first and keep edits concise.",
+      },
+      {
+        label: "Coding: HTML Demo",
+        prompt: "Build a self-contained interactive `demo.html` in the workspace (a clean dark-mode Pomodoro & focus timer with CSS and vanilla JS) so I can open it via Preview.",
+      },
     ];
 
-    const els = {
-      baseUrl: document.getElementById("baseUrl"),
-      modelSelect: document.getElementById("modelSelect"),
-      refreshBtn: document.getElementById("refreshBtn"),
-      scanBtn: document.getElementById("scanBtn"),
-      endpointList: document.getElementById("endpointList"),
-      corsHint: document.getElementById("corsHint"),
-      statusBadge: document.getElementById("statusBadge"),
-      statusText: document.getElementById("statusText"),
-      memBadge: document.getElementById("memBadge"),
-      reasoningEffort: document.getElementById("reasoningEffort"),
-      temperature: document.getElementById("temperature"),
-      maxTokens: document.getElementById("maxTokens"),
-      systemPrompt: document.getElementById("systemPrompt"),
-      messages: document.getElementById("messages"),
-      emptyState: document.getElementById("emptyState"),
-      promptInput: document.getElementById("promptInput"),
-      imageInput: document.getElementById("imageInput"),
-      attachBtn: document.getElementById("attachBtn"),
-      attachPreview: document.getElementById("attachPreview"),
-      attachThumb: document.getElementById("attachThumb"),
-      attachName: document.getElementById("attachName"),
-      clearAttachBtn: document.getElementById("clearAttachBtn"),
-      stopBtn: document.getElementById("stopBtn"),
-      sendBtn: document.getElementById("sendBtn"),
-      clearBtn: document.getElementById("clearBtn"),
-    };
-
     const state = {
+      cfg: loadCfg(),
+      endpoints: [],
+      modelMap: new Map(),
+      activeLabModel: null,
+      workspace: null,
+      files: [],
+      openFilePath: null,
+      threads: [],
+      currentThreadId: null,
+      currentThreadCreatedAt: null,
       history: [],
       pendingImage: null,
+      busy: false,
+      stopped: false,
       controller: null,
-      endpoints: new Map(),
-      scanning: false,
+      approvals: new Map(),
+      noToolsModels: new Set(),
+      noEffortModels: new Set(),
+      noStreamOptsUrls: new Set(),
+      userPinnedKey: null,
+      lastDiscoverMs: 0,
+      pendingDeleteId: null,
+      pendingDeleteTimer: null,
     };
 
-    const savedUrl = localStorage.getItem("lab.chatHarness.baseUrl");
-    if (savedUrl) {
-      els.baseUrl.value = savedUrl;
-    } else if (KNOWN_ENDPOINTS.some((ep) => ep.url === location.origin)) {
-      els.baseUrl.value = location.origin;
+    const $ = (id) => document.getElementById(id);
+
+    const els = {
+      statusPill: $("statusPill"),
+      statusText: $("statusText"),
+      modelSelect: $("modelSelect"),
+      refreshBtn: $("refreshBtn"),
+      workspaceToggleBtn: $("workspaceToggleBtn"),
+      filesModeBtn: $("filesModeBtn"),
+      settingsBtn: $("settingsBtn"),
+      memBadge: $("memBadge"),
+      toastInline: $("toastInline"),
+      wsNameTag: $("wsNameTag"),
+      wsDefaultBtn: $("wsDefaultBtn"),
+      wsPathInput: $("wsPathInput"),
+      wsOpenBtn: $("wsOpenBtn"),
+      wsNewBtn: $("wsNewBtn"),
+      wsRevealBtn: $("wsRevealBtn"),
+      tabFilesBtn: $("tabFilesBtn"),
+      tabThreadsBtn: $("tabThreadsBtn"),
+      paneFiles: $("paneFiles"),
+      paneThreads: $("paneThreads"),
+      filesCountLabel: $("filesCountLabel"),
+      filesRefreshBtn: $("filesRefreshBtn"),
+      fileList: $("fileList"),
+      fileDrawer: $("fileDrawer"),
+      fileDrawerTitle: $("fileDrawerTitle"),
+      filePreviewLink: $("filePreviewLink"),
+      fileQuoteBtn: $("fileQuoteBtn"),
+      fileSaveBtn: $("fileSaveBtn"),
+      fileCloseBtn: $("fileCloseBtn"),
+      fileEditor: $("fileEditor"),
+      threadsCountLabel: $("threadsCountLabel"),
+      newChatBtn: $("newChatBtn"),
+      threadList: $("threadList"),
+      messages: $("messages"),
+      attachPreview: $("attachPreview"),
+      attachThumb: $("attachThumb"),
+      attachName: $("attachName"),
+      attachVisionWarn: $("attachVisionWarn"),
+      clearAttachBtn: $("clearAttachBtn"),
+      promptInput: $("promptInput"),
+      imageInput: $("imageInput"),
+      effortSelect: $("effortSelect"),
+      attachBtn: $("attachBtn"),
+      sendBtn: $("sendBtn"),
+      settingsModal: $("settingsModal"),
+      settingsCloseX: $("settingsCloseX"),
+      settingsCancelBtn: $("settingsCancelBtn"),
+      settingsSaveBtn: $("settingsSaveBtn"),
+      cfgExtraUrls: $("cfgExtraUrls"),
+      cfgApiKey: $("cfgApiKey"),
+      cfgTemp: $("cfgTemp"),
+      cfgMaxTokens: $("cfgMaxTokens"),
+      cfgFilesMode: $("cfgFilesMode"),
+      cfgConfirmWrites: $("cfgConfirmWrites"),
+      cfgSystemPrompt: $("cfgSystemPrompt"),
+    };
+
+    /* ---------- Helpers ---------- */
+
+    function modelKey(url, modelId) {
+      return url + "\u0000" + modelId;
     }
 
-    const savedMaxTokens = localStorage.getItem("lab.chatHarness.maxTokens");
-    if (savedMaxTokens !== null) {
-      els.maxTokens.value = savedMaxTokens;
+    function activeModel() {
+      return state.modelMap.get(els.modelSelect.value) || state.modelMap.get(state.cfg.selectedKey) || null;
     }
 
-    function apiBase() {
-      return els.baseUrl.value.trim().replace(/\/+$/, "");
+    function showToast(msg) {
+      els.toastInline.textContent = msg;
+      els.toastInline.classList.add("show");
+      clearTimeout(showToast._timer);
+      showToast._timer = setTimeout(() => els.toastInline.classList.remove("show"), 2600);
     }
 
     function requestUrl(base, path) {
@@ -581,201 +1279,50 @@
       if (window.__LAB_PROXY__) {
         const m = cleanBase.match(/^http:\/\/(?:127\.0\.0\.1|localhost):(\d+)$/i);
         if (m) return "/proxy/" + m[1] + path;
+        return "/proxy/target?url=" + encodeURIComponent(cleanBase + path);
       }
       return cleanBase + path;
     }
 
-    function setStatus(kind, text) {
-      els.statusBadge.className = "status-badge " + kind;
-      els.statusText.textContent = text;
-    }
-
-    function populateModelSelect(models, placeholder) {
-      const prev = els.modelSelect.value;
-      els.modelSelect.innerHTML = "";
-      if (!models.length) {
-        const opt = document.createElement("option");
-        opt.value = "";
-        opt.textContent = placeholder || "(no models listed)";
-        els.modelSelect.appendChild(opt);
-        return;
+    async function apiJson(url, opts) {
+      const res = await fetch(url, opts);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const msg = (data && data.error && data.error.message) || ("HTTP " + res.status);
+        throw new Error(msg);
       }
-      for (const id of models) {
-        const opt = document.createElement("option");
-        opt.value = id;
-        opt.textContent = id;
-        els.modelSelect.appendChild(opt);
-      }
-      if (prev && models.includes(prev)) els.modelSelect.value = prev;
-    }
-
-    async function probeEndpoint(ep) {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 1500);
-      let httpStatus = null;
-      try {
-        const res = await fetch(requestUrl(ep.url, "/v1/models"), { signal: ctrl.signal });
-        httpStatus = res.status;
-        if (!res.ok) return { status: "offline", models: [], httpStatus };
-        const data = await res.json();
-        if (!data || !Array.isArray(data.data)) {
-          return { status: "offline", models: [], httpStatus };
-        }
-        const models = data.data.map((m) => m && m.id).filter(Boolean);
-        return {
-          status: models.length ? "online" : "empty",
-          models,
-          httpStatus,
-        };
-      } catch (_) {
-        return { status: "offline", models: [], httpStatus };
-      } finally {
-        clearTimeout(timer);
-      }
-    }
-
-    function isOllamaUrl(url) {
-      return KNOWN_ENDPOINTS.some((ep) => ep.url === url && ep.kind === "ollama") ||
-        /:(11434|11435)(\/|$)/.test(url);
-    }
-
-    function updateCorsHint() {
-      if (location.protocol !== "file:") {
-        els.corsHint.style.display = "none";
-        return;
-      }
-      const ollamaBlocked = KNOWN_ENDPOINTS.some((ep) => {
-        if (ep.kind !== "ollama") return false;
-        const info = state.endpoints.get(ep.url);
-        return info && info.status === "offline";
-      });
-      const currentIsOfflineOllama = isOllamaUrl(apiBase()) &&
-        els.statusBadge.classList.contains("err");
-
-      if (ollamaBlocked || currentIsOfflineOllama) {
-        els.corsHint.style.display = "block";
-        els.corsHint.innerHTML =
-          'Ollama (:11434 / :11435) rejects <code>file://</code> requests (<code>Origin: null</code> &rarr; 403). Open <a href="http://127.0.0.1:8000/" target="_blank" rel="noopener">http://127.0.0.1:8000/</a> (or set <code>OLLAMA_ORIGINS="*"</code>) so Ollama ports respond.';
-      } else {
-        els.corsHint.style.display = "none";
-      }
-    }
-
-    function renderEndpointPills() {
-      const current = apiBase();
-      els.endpointList.innerHTML = "";
-      for (const ep of KNOWN_ENDPOINTS) {
-        const info = state.endpoints.get(ep.url) || { status: "offline", models: [], httpStatus: null };
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "pill ep-pill " + info.status + (ep.url === current ? " active" : "");
-
-        const dot = document.createElement("span");
-        dot.className = "dot";
-        btn.appendChild(dot);
-
-        const label = document.createElement("span");
-        label.textContent = ep.label;
-        btn.appendChild(label);
-
-        if (info.status === "online") {
-          const count = document.createElement("span");
-          count.className = "ep-count";
-          count.textContent = "(" + info.models.length + ")";
-          btn.appendChild(count);
-        }
-
-        if (info.models.length) {
-          const preview = info.models.slice(0, 5).join(", ") + (info.models.length > 5 ? ", …" : "");
-          btn.title = ep.url + " — " + preview;
-        } else {
-          btn.title = ep.url + (info.httpStatus ? " (HTTP " + info.httpStatus + ")" : " (offline / unreachable)");
-        }
-
-        btn.addEventListener("click", () => {
-          els.baseUrl.value = ep.url;
-          renderEndpointPills();
-          refreshConnection();
-        });
-        els.endpointList.appendChild(btn);
-      }
-    }
-
-    async function scanEndpoints() {
-      if (state.scanning) return;
-      state.scanning = true;
-      els.scanBtn.disabled = true;
-      els.scanBtn.textContent = "Scanning...";
-      renderEndpointPills();
-      try {
-        const results = await Promise.all(
-          KNOWN_ENDPOINTS.map(async (ep) => [ep.url, await probeEndpoint(ep)])
-        );
-        for (const [url, info] of results) {
-          state.endpoints.set(url, info);
-        }
-      } finally {
-        state.scanning = false;
-        els.scanBtn.disabled = false;
-        els.scanBtn.textContent = "Scan Ports";
-        renderEndpointPills();
-        updateCorsHint();
-      }
-    }
-
-    async function refreshConnection() {
-      const base = apiBase();
-      localStorage.setItem("lab.chatHarness.baseUrl", base);
-      renderEndpointPills();
-      setStatus("warn", "Connecting...");
-      try {
-        const res = await fetch(requestUrl(base, "/v1/models"));
-        if (!res.ok) throw new Error("HTTP " + res.status);
-        const data = await res.json();
-        if (!data || !Array.isArray(data.data)) {
-          throw new Error("Non-OpenAI /v1/models response");
-        }
-        const models = data.data.map((m) => m && m.id).filter(Boolean);
-        populateModelSelect(models, "(no models listed)");
-        if (models.length === 0) {
-          state.endpoints.set(base, { status: "empty", models: [], httpStatus: res.status });
-          setStatus("warn", "No models");
-        } else {
-          state.endpoints.set(base, { status: "online", models, httpStatus: res.status });
-          setStatus("ok", "Connected");
-        }
-      } catch (err) {
-        state.endpoints.set(base, { status: "offline", models: [], httpStatus: null });
-        populateModelSelect([], "(offline)");
-        setStatus("err", "Offline (" + (err.message || err) + ")");
-      }
-      renderEndpointPills();
-      updateCorsHint();
-      refreshMemBadge(base);
-    }
-
-    async function refreshMemBadge(base) {
-      try {
-        const res = await fetch(requestUrl(base, "/v1/lab/mem"));
-        if (!res.ok) throw new Error("no lab mem");
-        const m = await res.json();
-        const peakGib = ((m.peak_bytes || 0) / (1024 ** 3)).toFixed(2);
-        const activeGib = ((m.active_bytes || 0) / (1024 ** 3)).toFixed(2);
-        els.memBadge.style.display = "inline-flex";
-        els.memBadge.textContent = "Mem " + activeGib + " / peak " + peakGib + " GiB";
-      } catch (_) {
-        els.memBadge.style.display = "none";
-      }
+      return data;
     }
 
     function escapeHtml(s) {
-      return String(s)
+      return String(s || "")
         .replace(/&/g, "&amp;")
         .replace(/</g, "&lt;")
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;")
         .replace(/'/g, "&#39;");
     }
+
+    function formatAge(tsSeconds) {
+      const diff = Math.max(0, Math.floor(Date.now() / 1000 - (tsSeconds || 0)));
+      if (diff < 60) return "now";
+      if (diff < 3600) return Math.floor(diff / 60) + "m";
+      if (diff < 86400) return Math.floor(diff / 3600) + "h";
+      if (diff < 86400 * 7) return Math.floor(diff / 86400) + "d";
+      return new Date(tsSeconds * 1000).toLocaleDateString();
+    }
+
+    function copyWithFeedback(text, btn) {
+      navigator.clipboard.writeText(text).then(() => {
+        const orig = btn.textContent;
+        btn.textContent = "Copied";
+        setTimeout(() => { btn.textContent = orig; }, 1200);
+      }).catch(() => {
+        btn.textContent = "Failed";
+      });
+    }
+
+    /* ---------- Safe GFM Markdown Renderer (HTML escaped first) ---------- */
 
     function renderInline(raw) {
       const codeSpans = [];
@@ -928,293 +1475,1865 @@
       }).join("");
     }
 
-    els.messages.addEventListener("click", async (e) => {
-      if (!e.target.classList.contains("copy-code-btn")) return;
-      const wrap = e.target.closest(".code-wrap");
-      const text = wrap.querySelector("pre code").textContent;
-      try {
-        await navigator.clipboard.writeText(text);
-        e.target.textContent = "Copied";
-        setTimeout(() => { e.target.textContent = "Copy"; }, 1200);
-      } catch (_) {
-        e.target.textContent = "Failed";
+    function splitInlineThink(text) {
+      const raw = String(text || "");
+      const openIdx = raw.indexOf("<think>");
+      if (openIdx === -1) return { thinking: "", content: raw };
+      const closeIdx = raw.indexOf("</think>", openIdx + 7);
+      if (closeIdx === -1) {
+        return {
+          thinking: raw.slice(openIdx + 7),
+          content: raw.slice(0, openIdx),
+        };
       }
-    });
+      const thinkPart = raw.slice(openIdx + 7, closeIdx);
+      const rest = (raw.slice(0, openIdx) + raw.slice(closeIdx + 8)).replace(/^\s+/, "");
+      return { thinking: thinkPart, content: rest };
+    }
 
-    function appendMessageCard(role, imageDataUrl) {
-      if (els.emptyState) els.emptyState.style.display = "none";
+    /* ---------- Server Discovery ---------- */
+
+    async function discoverServers(opts = {}) {
+      state.lastDiscoverMs = Date.now();
+      const extraParam = state.cfg.extraUrls
+        ? "?extra=" + encodeURIComponent(state.cfg.extraUrls)
+        : "";
+      els.statusPill.className = "status-pill warn";
+      els.statusText.textContent = "Scanning...";
+
+      try {
+        const data = await apiJson("/api/discover" + extraParam);
+        state.endpoints = data.endpoints || [];
+        state.activeLabModel = data.active_lab_model || null;
+        state.modelMap.clear();
+
+        const isInitial = !els.modelSelect.value;
+        const prevKey = els.modelSelect.value || "";
+        els.modelSelect.innerHTML = "";
+        const notes = [];
+
+        for (const ep of state.endpoints) {
+          if (ep.status === "online") {
+            notes.push(ep.label + ": " + ep.models.length + " model" + (ep.models.length === 1 ? "" : "s"));
+            const grp = document.createElement("optgroup");
+            grp.label = ep.label;
+            for (const m of ep.models) {
+              const key = modelKey(ep.url, m.id);
+              state.modelMap.set(key, { ...m, endpoint: ep, key });
+              const opt = document.createElement("option");
+              opt.value = key;
+              const tags = [];
+              if (m.loaded && ep.kind === "ollama") tags.push("loaded");
+              if (m.vision) tags.push("vision");
+              if (m.n_ctx) tags.push(Math.round(m.n_ctx / 1024) + "K");
+              opt.textContent = tags.length ? `${m.id} [${tags.join(", ")}]` : m.id;
+              grp.appendChild(opt);
+            }
+            els.modelSelect.appendChild(grp);
+          } else if (ep.status === "empty") {
+            notes.push(ep.label + ": 0 models");
+          } else {
+            notes.push(ep.label + ": offline");
+          }
+        }
+
+        els.statusPill.title = notes.join("\n");
+
+        if (state.modelMap.size === 0) {
+          state.userPinnedKey = null;
+          const opt = document.createElement("option");
+          opt.value = "";
+          opt.textContent = "No running servers found";
+          els.modelSelect.appendChild(opt);
+          els.statusPill.className = "status-pill err";
+          els.statusText.textContent = "Offline";
+          els.memBadge.style.display = "none";
+          renderEmptyState();
+          return;
+        }
+
+        if (state.userPinnedKey && !state.modelMap.has(state.userPinnedKey)) {
+          state.userPinnedKey = null;
+        }
+
+        const rec = data.recommended;
+        const recKey = rec ? modelKey(rec.url, rec.model) : null;
+        const hasRec = Boolean(recKey && state.modelMap.has(recKey));
+        let nextKey = prevKey;
+        let switched = false;
+
+        if (isInitial) {
+          const savedKey = state.cfg.selectedKey;
+          const savedInfo = savedKey ? state.modelMap.get(savedKey) : null;
+          const canRestoreSaved = Boolean(
+            savedInfo &&
+            savedInfo.loaded &&
+            (savedKey === recKey || !hasRec || !state.activeLabModel)
+          );
+          nextKey = canRestoreSaved
+            ? savedKey
+            : (hasRec ? recKey : state.modelMap.keys().next().value);
+        } else if (
+          hasRec &&
+          (!prevKey || !state.modelMap.has(prevKey) || (prevKey !== state.userPinnedKey && prevKey !== recKey))
+        ) {
+          nextKey = recKey;
+          switched = Boolean(prevKey && prevKey !== nextKey);
+        } else if (!nextKey || !state.modelMap.has(nextKey)) {
+          nextKey = hasRec ? recKey : state.modelMap.keys().next().value;
+          switched = Boolean(prevKey && prevKey !== nextKey);
+        }
+
+        els.modelSelect.value = nextKey;
+        state.cfg.selectedKey = nextKey;
+        saveCfg();
+
+        const sel = activeModel();
+        els.statusPill.className = "status-pill ok";
+        els.statusText.textContent = sel ? sel.endpoint.label : "Connected";
+        if (switched && sel) {
+          showToast("Switched to running model: " + sel.id);
+        } else if (opts.manual && sel) {
+          showToast("Connected: " + sel.id);
+        }
+
+        refreshMemBadge();
+        updateVisionWarning();
+        renderEmptyState();
+      } catch (err) {
+        els.statusPill.className = "status-pill err";
+        els.statusText.textContent = "Discovery error";
+        els.statusPill.title = String(err.message || err);
+      }
+    }
+
+    async function refreshMemBadge() {
+      const m = activeModel();
+      if (!m || m.endpoint.kind !== "openai") {
+        els.memBadge.style.display = "none";
+        return;
+      }
+      try {
+        const res = await fetch(requestUrl(m.endpoint.url, "/v1/lab/mem"));
+        if (!res.ok) throw new Error("no mem");
+        const data = await res.json();
+        const peak = ((data.peak_bytes || 0) / (1024 ** 3)).toFixed(2);
+        const active = ((data.active_bytes || 0) / (1024 ** 3)).toFixed(2);
+        els.memBadge.style.display = "inline-flex";
+        els.memBadge.textContent = `Mem ${active} / peak ${peak} GiB`;
+      } catch (_) {
+        els.memBadge.style.display = "none";
+      }
+    }
+
+    /* ---------- Workspace, Files & Threads ---------- */
+
+    async function loadWorkspace() {
+      const info = await apiJson("/api/workspace");
+      applyWorkspaceInfo(info);
+      await Promise.all([loadFileList(), loadThreadList()]);
+    }
+
+    function applyWorkspaceInfo(info) {
+      state.workspace = info;
+      els.wsPathInput.value = info.path;
+      els.wsNameTag.textContent = info.name;
+      els.workspaceToggleBtn.textContent = "WS: " + info.name;
+      renderEmptyState();
+    }
+
+    async function loadFileList() {
+      try {
+        const res = await apiJson("/api/files/list", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ path: ".", recursive: true }),
+        });
+        state.files = res.entries || [];
+        renderFileList();
+      } catch (err) {
+        els.filesCountLabel.textContent = "error";
+        els.fileList.innerHTML = '<div style="padding:8px;color:var(--err);font-size:12px;">' + escapeHtml(err.message) + "</div>";
+      }
+    }
+
+    function renderFileList() {
+      els.fileList.innerHTML = "";
+      els.filesCountLabel.textContent = state.files.length + (state.files.length === 1 ? " item" : " items");
+      if (!state.files.length) {
+        els.fileList.innerHTML = '<div style="padding:10px;color:var(--muted);font-size:12px;">Empty workspace. Ask the agent to write code here, or open another folder above.</div>';
+        return;
+      }
+      for (const item of state.files) {
+        const row = document.createElement("div");
+        row.className = "file-item" + (item.is_dir ? " is-dir" : "") + (state.openFilePath === item.path ? " active" : "");
+        const depth = Math.max(0, item.path.split("/").length - 1);
+        row.style.paddingLeft = (8 + depth * 12) + "px";
+
+        const nameSpan = document.createElement("span");
+        nameSpan.className = "file-name";
+        nameSpan.textContent = (item.is_dir ? "▸ " : "") + item.name + (item.is_dir ? "/" : "");
+        nameSpan.title = item.path;
+        row.appendChild(nameSpan);
+
+        if (!item.is_dir) {
+          const meta = document.createElement("span");
+          meta.className = "file-meta";
+          meta.textContent = item.size < 1024 ? item.size + "B" : (item.size / 1024).toFixed(1) + "K";
+          row.appendChild(meta);
+          row.addEventListener("click", () => openFileInDrawer(item.path));
+        }
+        els.fileList.appendChild(row);
+      }
+    }
+
+    async function openFileInDrawer(relPath) {
+      try {
+        const data = await apiJson("/api/files/read", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ path: relPath }),
+        });
+        state.openFilePath = data.path;
+        els.fileDrawerTitle.textContent = data.path;
+        els.fileEditor.value = data.content || "";
+        els.fileDrawer.classList.add("open");
+        const isPreviewable = /\.(html?|svg|png|jpe?g|webp|gif)$/i.test(data.path);
+        if (isPreviewable) {
+          els.filePreviewLink.href = "/api/files/raw?path=" + encodeURIComponent(data.path);
+          els.filePreviewLink.style.display = "inline-block";
+        } else {
+          els.filePreviewLink.style.display = "none";
+        }
+        renderFileList();
+      } catch (err) {
+        showToast("Read error: " + err.message);
+      }
+    }
+
+    async function loadThreadList() {
+      try {
+        const data = await apiJson("/api/threads");
+        state.threads = data.threads || [];
+        renderThreadList();
+      } catch (_) {}
+    }
+
+    function renderThreadList() {
+      els.threadList.innerHTML = "";
+      els.threadsCountLabel.textContent = state.threads.length + (state.threads.length === 1 ? " thread" : " threads");
+      if (!state.threads.length) {
+        els.threadList.innerHTML = '<div style="padding:10px;color:var(--muted);font-size:12px;">No saved threads in this workspace yet.</div>';
+        return;
+      }
+      for (const t of state.threads) {
+        const item = document.createElement("div");
+        item.className = "thread-item" + (state.currentThreadId === t.id ? " active" : "");
+
+        const title = document.createElement("div");
+        title.className = "thread-title";
+        title.textContent = t.title || "New chat";
+        item.appendChild(title);
+
+        const sub = document.createElement("div");
+        sub.className = "thread-sub";
+        const left = document.createElement("span");
+        left.textContent = [formatAge(t.updated_at), t.model || ""].filter(Boolean).join(" · ");
+        left.style.overflow = "hidden";
+        left.style.textOverflow = "ellipsis";
+        left.style.whiteSpace = "nowrap";
+
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "thread-del" + (state.pendingDeleteId === t.id ? " danger" : "");
+        delBtn.textContent = state.pendingDeleteId === t.id ? "Sure?" : "Delete";
+        delBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          handleThreadDelete(t.id);
+        });
+
+        sub.appendChild(left);
+        sub.appendChild(delBtn);
+        item.appendChild(sub);
+
+        item.addEventListener("click", () => loadThread(t.id));
+        els.threadList.appendChild(item);
+      }
+    }
+
+    async function handleThreadDelete(tid) {
+      if (state.pendingDeleteId !== tid) {
+        state.pendingDeleteId = tid;
+        clearTimeout(state.pendingDeleteTimer);
+        state.pendingDeleteTimer = setTimeout(() => {
+          state.pendingDeleteId = null;
+          renderThreadList();
+        }, 3000);
+        renderThreadList();
+        return;
+      }
+      clearTimeout(state.pendingDeleteTimer);
+      state.pendingDeleteId = null;
+      await apiJson("/api/threads/" + encodeURIComponent(tid), { method: "DELETE" });
+      if (state.currentThreadId === tid) {
+        startNewThread();
+      }
+      await loadThreadList();
+    }
+
+    async function loadThread(tid) {
+      if (state.busy) return;
+      try {
+        const t = await apiJson("/api/threads/" + encodeURIComponent(tid));
+        state.currentThreadId = t.id;
+        state.currentThreadCreatedAt = t.created_at;
+        state.history = Array.isArray(t.messages) ? t.messages : [];
+        if (t.base_url && t.model) {
+          const k = modelKey(t.base_url, t.model);
+          if (state.modelMap.has(k)) {
+            els.modelSelect.value = k;
+            state.cfg.selectedKey = k;
+            saveCfg();
+          }
+        }
+        renderTranscript();
+        renderThreadList();
+        if (window.innerWidth <= 860) {
+          setSidebarOpen(false);
+        }
+      } catch (err) {
+        showToast("Load failed: " + err.message);
+      }
+    }
+
+    async function saveCurrentThread() {
+      if (!state.history.length) return;
+      const m = activeModel();
+      try {
+        const res = await apiJson("/api/threads", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            id: state.currentThreadId,
+            created_at: state.currentThreadCreatedAt,
+            model: m ? m.id : "",
+            base_url: m ? m.endpoint.url : "",
+            messages: state.history,
+          }),
+        });
+        state.currentThreadId = res.id;
+        state.currentThreadCreatedAt = res.created_at;
+        await loadThreadList();
+      } catch (_) {}
+    }
+
+    function startNewThread() {
+      if (state.busy && state.controller) {
+        state.stopped = true;
+        state.controller.abort();
+      }
+      state.currentThreadId = null;
+      state.currentThreadCreatedAt = null;
+      state.history = [];
+      renderTranscript();
+      renderThreadList();
+    }
+
+    /* ---------- UI Mode & Sidebar ---------- */
+
+    function setSidebarOpen(open) {
+      state.cfg.sidebarOpen = Boolean(open);
+      document.body.classList.toggle("sidebar-collapsed", !state.cfg.sidebarOpen);
+      els.workspaceToggleBtn.classList.toggle("active", state.cfg.sidebarOpen);
+      saveCfg();
+    }
+
+    function updateFilesModeChip() {
+      const labels = {
+        "read+write": "Files: Read + Write",
+        read: "Files: Read",
+        off: "Files: Off",
+      };
+      els.filesModeBtn.textContent = labels[state.cfg.filesMode] || labels["read+write"];
+      els.filesModeBtn.classList.toggle("active", state.cfg.filesMode !== "off");
+    }
+
+    function cycleFilesMode() {
+      const order = ["read+write", "read", "off"];
+      const next = order[(order.indexOf(state.cfg.filesMode) + 1) % order.length];
+      state.cfg.filesMode = next;
+      saveCfg();
+      updateFilesModeChip();
+      renderEmptyState();
+    }
+
+    function switchSideTab(tab) {
+      const isFiles = tab === "files";
+      els.tabFilesBtn.classList.toggle("active", isFiles);
+      els.tabThreadsBtn.classList.toggle("active", !isFiles);
+      els.paneFiles.classList.toggle("active", isFiles);
+      els.paneThreads.classList.toggle("active", !isFiles);
+    }
+
+    function updateVisionWarning() {
+      const m = activeModel();
+      const showWarn = Boolean(state.pendingImage && m && !m.vision);
+      els.attachVisionWarn.style.display = showWarn ? "inline" : "none";
+    }
+
+    /* ---------- Transcript Rendering ---------- */
+
+    function renderEmptyState() {
+      if (state.history.length > 0) return;
+      const m = activeModel();
+      const wsPath = state.workspace ? state.workspace.path : "/tmp/local-model-lab-workspace";
+      const modelDesc = m ? `${m.id} (${m.endpoint.label})` : "No server running";
+      const caps = [];
+      if (m && m.vision) caps.push("vision");
+      if (m && m.n_ctx) caps.push(`${Math.round(m.n_ctx / 1024)}K ctx`);
+      caps.push("tools: " + state.cfg.filesMode);
+
+      els.messages.innerHTML = "";
+      const box = document.createElement("div");
+      box.className = "empty-state";
+      box.innerHTML =
+        "<h2>Local Model Lab — Ready</h2>" +
+        '<div class="empty-grid">' +
+          '<div class="empty-kv"><strong>Active Model</strong><code>' + escapeHtml(modelDesc) + "</code></div>" +
+          '<div class="empty-kv"><strong>Workspace</strong><code>' + escapeHtml(wsPath) + "</code></div>" +
+          '<div class="empty-kv"><strong>Capabilities</strong><code>' + escapeHtml(caps.join(" · ")) + "</code></div>" +
+        "</div>" +
+        '<div style="font-size:12.5px;color:var(--muted);">Pick a preset or send a prompt. Coding-agent file writes ask for confirmation by default and stay confined inside the active workspace.</div>' +
+        '<div class="preset-row" id="presetRow"></div>';
+
+      const row = box.querySelector("#presetRow");
+      for (const p of PRESETS) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "chip";
+        btn.textContent = p.label;
+        btn.addEventListener("click", () => {
+          els.promptInput.value = p.prompt;
+          autosizeComposer();
+          els.promptInput.focus();
+        });
+        row.appendChild(btn);
+      }
+      els.messages.appendChild(box);
+    }
+
+    function isNearBottom() {
+      const el = els.messages;
+      return (el.scrollHeight - el.scrollTop - el.clientHeight) < 120;
+    }
+
+    function scrollIfNearBottom(force) {
+      if (force || isNearBottom()) {
+        els.messages.scrollTop = els.messages.scrollHeight;
+      }
+    }
+
+    function formatTurnMetrics(turn, modelInfo) {
+      const m = turn.metrics || {};
+      const parts = [];
+      if (m.ttftMs != null) parts.push(`TTFT ${m.ttftMs.toFixed(0)} ms`);
+      if (m.decodeTps != null) parts.push(`decode ${m.decodeTps.toFixed(1)} tok/s`);
+      if (m.prefillTps != null) parts.push(`prefill ${m.prefillTps.toFixed(0)} tok/s`);
+      if (m.acceptance != null) parts.push(`spec acc ${(m.acceptance * 100).toFixed(1)}%`);
+      if (m.promptTokens != null || m.completionTokens != null) {
+        parts.push(`tokens ${m.promptTokens ?? "?"} in / ${m.completionTokens ?? "?"} out`);
+      }
+      if (m.promptTokens != null && modelInfo && modelInfo.n_ctx) {
+        const pct = (m.promptTokens / modelInfo.n_ctx) * 100;
+        const cls = pct >= 90 ? "ctx-err" : (pct >= 70 ? "ctx-warn" : "ctx-ok");
+        parts.push(`<span class="${cls}">ctx ${m.promptTokens}/${modelInfo.n_ctx} (${pct.toFixed(0)}%)</span>`);
+      }
+      if (m.wallS != null) parts.push(`wall ${m.wallS.toFixed(2)}s`);
+      if (turn.rounds && turn.rounds > 1) parts.push(`rounds ${turn.rounds}`);
+      if (m.finishReason) parts.push(`finish ${escapeHtml(m.finishReason)}`);
+      return parts.join(" &nbsp;|&nbsp; ");
+    }
+
+    function createUserCard(msg) {
       const card = document.createElement("div");
-      card.className = "msg " + role;
+      card.className = "msg user";
+
+      let text = "";
+      let imgUrl = msg.imageDataUrl || null;
+      if (typeof msg.content === "string") {
+        text = msg.content;
+      } else if (Array.isArray(msg.content)) {
+        for (const p of msg.content) {
+          if (p && p.type === "text") text += p.text || "";
+          if (p && p.type === "image_url" && p.image_url && p.image_url.url) imgUrl = p.image_url.url;
+        }
+      }
 
       const head = document.createElement("div");
       head.className = "msg-header";
-      head.innerHTML = "<span>" + escapeHtml(role) + "</span><span></span>";
+      head.innerHTML = '<span>user</span><div class="msg-header-right"><button type="button" class="msg-copy-btn">Copy</button></div>';
+      head.querySelector(".msg-copy-btn").addEventListener("click", (e) => copyWithFeedback(text, e.target));
       card.appendChild(head);
 
-      if (imageDataUrl) {
+      if (imgUrl) {
         const img = document.createElement("img");
         img.className = "msg-image";
-        img.src = imageDataUrl;
+        img.src = imgUrl;
         card.appendChild(img);
       }
 
-      let thinkingBox = null, thinkingSummary = null, thinkingBody = null;
-      if (role === "assistant") {
-        thinkingBox = document.createElement("details");
-        thinkingBox.className = "thinking-box";
-        thinkingBox.style.display = "none";
-        thinkingSummary = document.createElement("summary");
-        thinkingSummary.textContent = "Reasoning";
-        thinkingBody = document.createElement("div");
-        thinkingBody.className = "thinking-body";
-        thinkingBox.appendChild(thinkingSummary);
-        thinkingBox.appendChild(thinkingBody);
-        card.appendChild(thinkingBox);
-      }
+      const body = document.createElement("div");
+      body.className = "md-body";
+      body.innerHTML = renderMarkdown(text || "(image)");
+      card.appendChild(body);
+      return card;
+    }
+
+    function createAssistantCard(turn) {
+      const card = document.createElement("div");
+      card.className = "msg assistant";
+
+      const head = document.createElement("div");
+      head.className = "msg-header";
+      const leftWrap = document.createElement("div");
+      leftWrap.style.display = "inline-flex";
+      leftWrap.style.alignItems = "center";
+      leftWrap.style.gap = "8px";
+      const left = document.createElement("span");
+      left.textContent = "assistant";
+      const activityEl = document.createElement("span");
+      activityEl.className = "activity-pill";
+      leftWrap.appendChild(left);
+      leftWrap.appendChild(activityEl);
+      const right = document.createElement("div");
+      right.className = "msg-header-right";
+      const metaSpan = document.createElement("span");
+      metaSpan.textContent = turn.model || "";
+      const copyBtn = document.createElement("button");
+      copyBtn.type = "button";
+      copyBtn.className = "msg-copy-btn";
+      copyBtn.textContent = "Copy";
+      copyBtn.addEventListener("click", () => {
+        const full = turn.thinking
+          ? "<think>\n" + turn.thinking + "\n</think>\n\n" + (turn.content || "")
+          : (turn.content || "");
+        copyWithFeedback(full, copyBtn);
+      });
+      right.appendChild(metaSpan);
+      right.appendChild(copyBtn);
+      head.appendChild(leftWrap);
+      head.appendChild(right);
+      card.appendChild(head);
+
+      const thinkingBox = document.createElement("details");
+      thinkingBox.className = "thinking-box";
+      thinkingBox.style.display = "none";
+      const thinkingSummary = document.createElement("summary");
+      thinkingSummary.textContent = "Reasoning";
+      const thinkingBody = document.createElement("div");
+      thinkingBody.className = "thinking-body";
+      thinkingBox.appendChild(thinkingSummary);
+      thinkingBox.appendChild(thinkingBody);
+      card.appendChild(thinkingBox);
 
       const mdBody = document.createElement("div");
       mdBody.className = "md-body";
       card.appendChild(mdBody);
 
-      let metricsEl = null, errorEl = null;
-      if (role === "assistant") {
-        metricsEl = document.createElement("div");
-        metricsEl.className = "metrics";
-        metricsEl.style.display = "none";
-        card.appendChild(metricsEl);
+      const toolList = document.createElement("div");
+      toolList.className = "tool-list";
+      toolList.style.display = "none";
+      card.appendChild(toolList);
 
-        errorEl = document.createElement("div");
-        errorEl.className = "error-banner";
-        errorEl.style.display = "none";
-        card.appendChild(errorEl);
-      }
+      const noteEl = document.createElement("div");
+      noteEl.className = "note-banner";
+      noteEl.style.display = "none";
+      card.appendChild(noteEl);
 
-      els.messages.appendChild(card);
-      els.messages.scrollTop = els.messages.scrollHeight;
-      return { card, headMeta: head.lastChild, thinkingBox, thinkingSummary, thinkingBody, mdBody, metricsEl, errorEl };
+      const errorEl = document.createElement("div");
+      errorEl.className = "error-banner";
+      errorEl.style.display = "none";
+      card.appendChild(errorEl);
+
+      const metricsEl = document.createElement("div");
+      metricsEl.className = "metrics";
+      metricsEl.style.display = "none";
+      card.appendChild(metricsEl);
+
+      const ui = {
+        card,
+        activityEl,
+        thinkingBox,
+        thinkingSummary,
+        thinkingBody,
+        mdBody,
+        toolList,
+        toolNodes: new Map(),
+        noteEl,
+        errorEl,
+        metricsEl,
+      };
+      updateAssistantCard(ui, turn, false);
+      return ui;
     }
 
-    function updateMetrics(ui, info) {
-      const parts = [];
-      if (info.ttftMs != null) parts.push("TTFT " + info.ttftMs.toFixed(0) + " ms");
-      if (info.decodeTps != null) parts.push("decode " + info.decodeTps.toFixed(2) + " tok/s");
-      if (info.promptTokens != null || info.completionTokens != null) {
-        parts.push("tokens " + (info.promptTokens ?? "?") + " in / " + (info.completionTokens ?? "?") + " out");
+    function decodeJsonStringFragment(s) {
+      return String(s || "")
+        .replace(/\\n/g, "\n")
+        .replace(/\\r/g, "")
+        .replace(/\\t/g, "\t")
+        .replace(/\\"/g, '"')
+        .replace(/\\\\/g, "\\");
+    }
+
+    function inspectPartialToolArgs(raw) {
+      if (raw && typeof raw === "object") {
+        return {
+          path: raw.path ? String(raw.path) : "",
+          query: raw.query ? String(raw.query) : "",
+          preview: raw.content != null ? String(raw.content) : (raw.new_text != null ? String(raw.new_text) : JSON.stringify(raw, null, 2)),
+          charCount: JSON.stringify(raw).length,
+        };
       }
-      if (info.acceptance != null) parts.push("spec acc " + (info.acceptance * 100).toFixed(1) + "%");
-      if (info.wallS != null) parts.push("wall " + info.wallS.toFixed(2) + " s");
-      if (info.finishReason) parts.push("finish " + info.finishReason);
-      if (parts.length) {
+      const s = String(raw || "");
+      const pathMatch = s.match(/"path"\s*:\s*"((?:\\.|[^"\\])*)"?/);
+      const queryMatch = s.match(/"query"\s*:\s*"((?:\\.|[^"\\])*)"?/);
+      const contentMatch = s.match(/"(?:content|new_text)"\s*:\s*"([\s\S]*)$/);
+      let preview = "";
+      if (contentMatch) {
+        let body = contentMatch[1];
+        body = body.replace(/"\s*,?\s*(?:"[A-Za-z0-9_]+"\s*:[\s\S]*)?\}?\s*$/, "");
+        preview = decodeJsonStringFragment(body);
+      } else {
+        preview = s.length > 2000 ? "…\n" + s.slice(-2000) : s;
+      }
+      return {
+        path: pathMatch ? decodeJsonStringFragment(pathMatch[1]) : "",
+        query: queryMatch ? decodeJsonStringFragment(queryMatch[1]) : "",
+        preview,
+        charCount: s.length,
+      };
+    }
+
+    function formatToolTitle(tc) {
+      if (tc.status === "streaming") {
+        const info = inspectPartialToolArgs(tc.argsRaw);
+        const target = info.query
+          ? ` "${info.query}"`
+          : (info.path ? ` ${info.path}` : "");
+        return `${tc.name}${target}`;
+      }
+      const args = tc.args || {};
+      if (tc.name === "search_files" && args.query) {
+        const inPath = args.path && args.path !== "." ? ` in ${args.path}` : "";
+        return `search_files "${args.query}"${inPath}`;
+      }
+      if (args.path) return `${tc.name} ${args.path}`;
+      return tc.name;
+    }
+
+    function updateActivityIndicator(ui, turn, streaming, visibleContent) {
+      if (!streaming) {
+        ui.activityEl.style.display = "none";
+        return;
+      }
+      const waiting = (turn.tools || []).find((t) => t.status === "waiting");
+      const running = (turn.tools || []).find((t) => t.status === "running");
+      const activeStreamTool = (turn.streamingTools || []).slice(-1)[0];
+
+      let label = "Waiting for model…";
+      if (waiting) {
+        label = `Waiting for approval (${waiting.name})…`;
+      } else if (running) {
+        label = `Running ${formatToolTitle(running)}…`;
+      } else if (activeStreamTool) {
+        const info = inspectPartialToolArgs(activeStreamTool.argsRaw);
+        const kb = info.charCount >= 1024 ? `${(info.charCount / 1024).toFixed(1)} KB` : `${info.charCount} chars`;
+        label = `Preparing ${formatToolTitle(activeStreamTool)} (${kb})…`;
+      } else if (turn.thinking && !visibleContent) {
+        label = `Thinking… (${turn.thinking.length} chars)`;
+      } else if (visibleContent) {
+        label = "Streaming reply…";
+      }
+      ui.activityEl.textContent = label;
+      ui.activityEl.style.display = "inline-flex";
+    }
+
+    function updateAssistantCard(ui, turn, streaming) {
+      const split = splitInlineThink(turn.content || "");
+      const combinedThink = [turn.thinking || "", split.thinking || ""].filter(Boolean).join("\n");
+      const visibleContent = split.content;
+
+      updateActivityIndicator(ui, turn, streaming, visibleContent);
+
+      if (combinedThink) {
+        ui.thinkingBox.style.display = "block";
+        ui.thinkingSummary.textContent = `Reasoning (${combinedThink.length} chars)`;
+        ui.thinkingBody.textContent = combinedThink;
+      } else {
+        ui.thinkingBox.style.display = "none";
+      }
+
+      ui.mdBody.classList.toggle("is-streaming", Boolean(streaming) && !(turn.streamingTools && turn.streamingTools.length));
+      ui.mdBody.innerHTML = renderMarkdown(visibleContent);
+
+      renderToolCards(ui, turn.tools || [], turn.streamingTools || []);
+
+      if (turn.note) {
+        ui.noteEl.style.display = "block";
+        ui.noteEl.textContent = turn.note;
+      } else {
+        ui.noteEl.style.display = "none";
+      }
+
+      if (turn.error) {
+        ui.errorEl.style.display = "block";
+        ui.errorEl.textContent = turn.error;
+      } else {
+        ui.errorEl.style.display = "none";
+      }
+
+      const mHtml = formatTurnMetrics(turn, activeModel());
+      if (mHtml) {
         ui.metricsEl.style.display = "flex";
-        ui.metricsEl.textContent = parts.join("   |   ");
+        ui.metricsEl.innerHTML = mHtml;
+      } else {
+        ui.metricsEl.style.display = "none";
       }
+    }
+
+    function renderDiffHtml(diffText) {
+      return String(diffText || "")
+        .split("\n")
+        .map((line) => {
+          const esc = escapeHtml(line);
+          if (line.startsWith("+") && !line.startsWith("+++")) {
+            return `<span class="diff-line diff-add">${esc}</span>`;
+          }
+          if (line.startsWith("-") && !line.startsWith("---")) {
+            return `<span class="diff-line diff-del">${esc}</span>`;
+          }
+          if (line.startsWith("@@") || line.startsWith("---") || line.startsWith("+++")) {
+            return `<span class="diff-line diff-hunk">${esc}</span>`;
+          }
+          return `<span class="diff-line">${esc}</span>`;
+        })
+        .join("");
+    }
+
+    function renderToolCards(ui, tools, streamingTools) {
+      const container = ui.toolList;
+      const allTools = [...(tools || []), ...(streamingTools || [])];
+      if (!allTools.length) {
+        container.style.display = "none";
+        container.innerHTML = "";
+        ui.toolNodes.clear();
+        return;
+      }
+      container.style.display = "flex";
+      const activeIds = new Set(allTools.map((tc) => tc.uid || tc.id));
+
+      for (const [id, node] of ui.toolNodes.entries()) {
+        if (!activeIds.has(id)) {
+          node.det.remove();
+          ui.toolNodes.delete(id);
+        }
+      }
+
+      for (const tc of allTools) {
+        const key = tc.uid || tc.id;
+        let entry = ui.toolNodes.get(key);
+        if (!entry) {
+          const det = document.createElement("details");
+          det.className = "tool-card";
+          const sum = document.createElement("summary");
+          const title = document.createElement("span");
+          title.className = "tool-title";
+          const badge = document.createElement("span");
+          sum.appendChild(title);
+          sum.appendChild(badge);
+          det.appendChild(sum);
+          const body = document.createElement("div");
+          body.className = "tool-body";
+          det.appendChild(body);
+          entry = { det, title, badge, body, lastSig: "" };
+          ui.toolNodes.set(key, entry);
+          container.appendChild(det);
+        }
+
+        const sig = tc.status === "streaming"
+          ? `stream:${tc.name}:${(tc.argsRaw || "").length}`
+          : `${tc.status}:${tc.name}:${JSON.stringify(tc.args || {})}:${(tc.diffPreview || "").length}:${(tc.result || "").length}`;
+
+        if (entry.lastSig === sig) continue;
+        entry.lastSig = sig;
+
+        if (tc.status === "streaming" || tc.status === "waiting" || tc.status === "running" || tc.status === "failed") {
+          entry.det.open = true;
+        }
+
+        entry.title.textContent = formatToolTitle(tc);
+        entry.badge.className = "tool-badge " + (tc.status || "done");
+        if (tc.status === "waiting") {
+          entry.badge.textContent = "waiting for you";
+        } else if (tc.status === "streaming") {
+          const info = inspectPartialToolArgs(tc.argsRaw);
+          entry.badge.textContent = `streaming (${info.charCount}c)`;
+        } else {
+          entry.badge.textContent = tc.status || "done";
+        }
+
+        entry.body.innerHTML = "";
+        if (tc.status === "streaming") {
+          const info = inspectPartialToolArgs(tc.argsRaw);
+          const sec = buildToolSection("Streaming Arguments", info.preview || "…", false);
+          entry.body.appendChild(sec);
+          const pre = sec.querySelector("pre");
+          if (pre) pre.scrollTop = pre.scrollHeight;
+          continue;
+        }
+
+        if (tc.status === "waiting") {
+          const bar = document.createElement("div");
+          bar.className = "tool-approval";
+          const msg = document.createElement("span");
+          msg.textContent = `Approve ${tc.name} on ${tc.args && tc.args.path ? tc.args.path : "workspace"}?`;
+          const allowBtn = document.createElement("button");
+          allowBtn.type = "button";
+          allowBtn.className = "primary";
+          allowBtn.textContent = "Allow";
+          allowBtn.addEventListener("click", () => resolveApproval(tc.id, "allow"));
+
+          const alwaysBtn = document.createElement("button");
+          alwaysBtn.type = "button";
+          alwaysBtn.textContent = "Always allow writes";
+          alwaysBtn.addEventListener("click", () => resolveApproval(tc.id, "always"));
+
+          const denyBtn = document.createElement("button");
+          denyBtn.type = "button";
+          denyBtn.className = "danger";
+          denyBtn.textContent = "Deny";
+          denyBtn.addEventListener("click", () => resolveApproval(tc.id, "deny"));
+
+          bar.appendChild(msg);
+          bar.appendChild(allowBtn);
+          bar.appendChild(alwaysBtn);
+          bar.appendChild(denyBtn);
+          entry.body.appendChild(bar);
+        }
+
+        if (tc.diffPreview) {
+          entry.body.appendChild(buildToolSection("Diff Preview", tc.diffPreview, true));
+        }
+        entry.body.appendChild(buildToolSection("Arguments", JSON.stringify(tc.args || {}, null, 2), false));
+        if (tc.result) {
+          entry.body.appendChild(buildToolSection("Result", tc.result, false));
+        }
+      }
+    }
+
+    function buildToolSection(label, text, isDiff) {
+      const wrap = document.createElement("div");
+      const head = document.createElement("div");
+      head.className = "tool-section-head";
+      const lbl = document.createElement("span");
+      lbl.textContent = label;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = "Copy";
+      btn.addEventListener("click", () => copyWithFeedback(text, btn));
+      head.appendChild(lbl);
+      head.appendChild(btn);
+
+      const pre = document.createElement("pre");
+      pre.className = "tool-pre";
+      if (isDiff) {
+        pre.innerHTML = renderDiffHtml(text);
+      } else {
+        pre.textContent = text;
+      }
+      wrap.appendChild(head);
+      wrap.appendChild(pre);
+      return wrap;
+    }
+
+    function renderTranscript() {
+      els.messages.innerHTML = "";
+      if (!state.history.length) {
+        renderEmptyState();
+        return;
+      }
+      for (const item of state.history) {
+        if (item.role === "user") {
+          els.messages.appendChild(createUserCard(item));
+        } else if (item.role === "assistant") {
+          const ui = createAssistantCard(item);
+          els.messages.appendChild(ui.card);
+        }
+      }
+      els.messages.scrollTop = els.messages.scrollHeight;
+    }
+
+    /* ---------- Tool Definitions & Execution ---------- */
+
+    function toolDefinitions() {
+      const mode = state.cfg.filesMode;
+      if (mode === "off") return null;
+      const tools = [
+        {
+          type: "function",
+          function: {
+            name: "list_directory",
+            description: "List files and folders inside the active workspace. Directories end with /.",
+            parameters: {
+              type: "object",
+              properties: {
+                path: { type: "string", description: "Relative folder path, '.' for workspace root." },
+                recursive: { type: "boolean", description: "Include subfolders up to 4 levels." },
+              },
+              required: [],
+            },
+          },
+        },
+        {
+          type: "function",
+          function: {
+            name: "read_file",
+            description: "Read UTF-8 text from a file in the active workspace.",
+            parameters: {
+              type: "object",
+              properties: {
+                path: { type: "string", description: "Relative path to the file." },
+                start_line: { type: "integer", description: "Optional 1-based start line." },
+                end_line: { type: "integer", description: "Optional 1-based end line." },
+              },
+              required: ["path"],
+            },
+          },
+        },
+        {
+          type: "function",
+          function: {
+            name: "search_files",
+            description: "Search text across files in the workspace using ripgrep. Returns matching file:line:text entries.",
+            parameters: {
+              type: "object",
+              properties: {
+                query: { type: "string", description: "Text or regex pattern to search for." },
+                path: { type: "string", description: "Optional folder or file relative to workspace (default '.')." },
+                glob: { type: "string", description: "Optional filename glob filter (e.g. '*.py' or 'src/**')." },
+                regex: { type: "boolean", description: "Treat query as regex instead of literal text." },
+                case_sensitive: { type: "boolean", description: "Case-sensitive search (default false)." },
+              },
+              required: ["query"],
+            },
+          },
+        },
+      ];
+      if (mode === "read+write") {
+        tools.push(
+          {
+            type: "function",
+            function: {
+              name: "write_file",
+              description: "Create or completely replace a UTF-8 file in the active workspace.",
+              parameters: {
+                type: "object",
+                properties: {
+                  path: { type: "string", description: "Relative file path." },
+                  content: { type: "string", description: "Full file contents." },
+                },
+                required: ["path", "content"],
+              },
+            },
+          },
+          {
+            type: "function",
+            function: {
+              name: "edit_file",
+              description: "Replace one exact occurrence of old_text with new_text in an existing workspace file.",
+              parameters: {
+                type: "object",
+                properties: {
+                  path: { type: "string", description: "Relative file path." },
+                  old_text: { type: "string", description: "Exact unique snippet to replace." },
+                  new_text: { type: "string", description: "Replacement text." },
+                },
+                required: ["path", "old_text", "new_text"],
+              },
+            },
+          }
+        );
+      }
+      return tools;
+    }
+
+    function requestApproval(tc, ui, turn) {
+      tc.status = "waiting";
+      updateAssistantCard(ui, turn, true);
+      scrollIfNearBottom(false);
+      return new Promise((resolve) => {
+        state.approvals.set(tc.id, resolve);
+      });
+    }
+
+    function resolveApproval(tcId, decision) {
+      const resolver = state.approvals.get(tcId);
+      if (resolver) {
+        state.approvals.delete(tcId);
+        resolver(decision);
+      }
+    }
+
+    function declineAllPendingApprovals() {
+      for (const [tcId, resolver] of state.approvals.entries()) {
+        state.approvals.delete(tcId);
+        resolver("deny");
+      }
+    }
+
+    async function executeToolCall(tc, ui, turn) {
+      const args = tc.args || {};
+      const name = tc.name;
+      try {
+        if (name === "list_directory") {
+          const data = await apiJson("/api/files/list", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ path: args.path || ".", recursive: Boolean(args.recursive) }),
+          });
+          tc.status = "done";
+          return data.text || "(empty folder)";
+        }
+
+        if (name === "read_file") {
+          const data = await apiJson("/api/files/read", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              path: args.path || "",
+              start_line: args.start_line ?? null,
+              end_line: args.end_line ?? null,
+            }),
+          });
+          tc.status = "done";
+          return data.text || "";
+        }
+
+        if (name === "search_files") {
+          const data = await apiJson("/api/files/search", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              query: args.query || "",
+              path: args.path || ".",
+              glob: args.glob || null,
+              regex: Boolean(args.regex),
+              case_sensitive: Boolean(args.case_sensitive),
+            }),
+          });
+          tc.status = "done";
+          return data.text || "(no matches)";
+        }
+
+        if (name === "write_file" || name === "edit_file") {
+          if (state.cfg.filesMode !== "read+write") {
+            tc.status = "declined";
+            return "Error: file writing is disabled.";
+          }
+
+          if (state.cfg.confirmWrites) {
+            try {
+              const previewPayload = name === "write_file"
+                ? { path: args.path || "", content: String(args.content ?? "") }
+                : { path: args.path || "", old_text: String(args.old_text ?? ""), new_text: String(args.new_text ?? "") };
+              const diffRes = await apiJson("/api/files/diff", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(previewPayload),
+              });
+              tc.diffPreview = diffRes.diff || "";
+            } catch (err) {
+              tc.status = "failed";
+              return "Error: " + err.message;
+            }
+
+            const decision = await requestApproval(tc, ui, turn);
+            if (decision === "always") {
+              state.cfg.confirmWrites = false;
+              saveCfg();
+            } else if (decision !== "allow") {
+              tc.status = "declined";
+              return state.stopped ? "Cancelled by user." : "The user declined this write.";
+            }
+          }
+
+          tc.status = "running";
+          updateAssistantCard(ui, turn, true);
+
+          const endpoint = name === "write_file" ? "/api/files/write" : "/api/files/edit";
+          const payload = name === "write_file"
+            ? { path: args.path || "", content: String(args.content ?? "") }
+            : { path: args.path || "", old_text: String(args.old_text ?? ""), new_text: String(args.new_text ?? "") };
+
+          const res = await apiJson(endpoint, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+          if (res.diff && !tc.diffPreview) tc.diffPreview = res.diff;
+          tc.status = "done";
+          await loadFileList();
+          if (state.openFilePath && res.path === state.openFilePath) {
+            openFileInDrawer(state.openFilePath);
+          }
+          return res.summary || "Done";
+        }
+
+        tc.status = "failed";
+        return `Error: unknown tool '${name}'`;
+      } catch (err) {
+        tc.status = "failed";
+        return "Error: " + err.message;
+      }
+    }
+
+    /* ---------- Conversation -> API Messages ---------- */
+
+    function buildApiMessages(kind, hasTools) {
+      const msgs = [];
+      const sysParts = [];
+      if (state.cfg.systemPrompt.trim()) {
+        sysParts.push(state.cfg.systemPrompt.trim());
+      }
+      if (hasTools && state.workspace) {
+        const writeNote = state.cfg.filesMode === "read+write"
+          ? " and write_file / edit_file (prefer edit_file for targeted edits to existing files)"
+          : "";
+        sysParts.push(
+          `You have confined workspace file tools operating inside: ${state.workspace.path}. Available tools: list_directory, read_file, search_files (ripgrep)${writeNote}. Always use relative paths (e.g. "." or "main.py").`
+        );
+      }
+      if (sysParts.length) {
+        msgs.push({ role: "system", content: sysParts.join("\n\n") });
+      }
+
+      for (const item of state.history) {
+        if (item.role === "user") {
+          msgs.push({ role: "user", content: item.content });
+          continue;
+        }
+        if (item.role === "assistant") {
+          if (Array.isArray(item.roundLog) && item.roundLog.length) {
+            for (const rnd of item.roundLog) {
+              const aMsg = { role: "assistant", content: rnd.content || "" };
+              if (rnd.tool_calls && rnd.tool_calls.length) {
+                if (kind === "ollama") {
+                  aMsg.tool_calls = rnd.tool_calls.map((tc) => ({
+                    function: { name: tc.name, arguments: tc.args || {} },
+                  }));
+                } else {
+                  aMsg.tool_calls = rnd.tool_calls.map((tc) => ({
+                    id: tc.id,
+                    type: "function",
+                    function: { name: tc.name, arguments: JSON.stringify(tc.args || {}) },
+                  }));
+                }
+              }
+              msgs.push(aMsg);
+              for (const tc of rnd.tool_calls || []) {
+                if (kind === "ollama") {
+                  msgs.push({ role: "tool", tool_name: tc.name, content: tc.result || "" });
+                } else {
+                  msgs.push({ role: "tool", tool_call_id: tc.id, content: tc.result || "" });
+                }
+              }
+            }
+          } else if (item.content) {
+            msgs.push({ role: "assistant", content: item.content });
+          }
+        }
+      }
+      return msgs;
+    }
+
+    /* ---------- Streaming Backends ---------- */
+
+    function parseToolArgs(raw) {
+      if (raw && typeof raw === "object") return raw;
+      if (typeof raw !== "string" || !raw.trim()) return {};
+      try {
+        const parsed = JSON.parse(raw);
+        return (parsed && typeof parsed === "object") ? parsed : { raw };
+      } catch (_) {
+        return { _raw: raw };
+      }
+    }
+
+    async function streamOpenAIRound(modelInfo, apiMsgs, tools, roundState, onTick) {
+      const base = modelInfo.endpoint.url;
+      const body = {
+        model: modelInfo.id,
+        messages: apiMsgs,
+        stream: true,
+      };
+      if (!state.noStreamOptsUrls.has(base)) {
+        body.stream_options = { include_usage: true };
+      }
+      const temp = Number(state.cfg.temperature);
+      if (state.cfg.temperature !== "" && Number.isFinite(temp)) {
+        body.temperature = temp;
+      }
+      const maxTok = Number(state.cfg.maxTokens);
+      if (Number.isFinite(maxTok) && maxTok > 0) {
+        body.max_tokens = maxTok;
+      }
+      if (els.effortSelect.value && !state.noEffortModels.has(modelInfo.key)) {
+        body.reasoning_effort = els.effortSelect.value;
+      }
+      if (tools && tools.length) {
+        body.tools = tools;
+      }
+
+      const headers = { "Content-Type": "application/json" };
+      if (state.cfg.apiKey.trim()) {
+        headers.Authorization = "Bearer " + state.cfg.apiKey.trim();
+      }
+
+      const res = await fetch(requestUrl(base, "/v1/chat/completions"), {
+        method: "POST",
+        headers,
+        body: JSON.stringify(body),
+        signal: state.controller.signal,
+      });
+
+      if (!res.ok) {
+        const errText = await res.text();
+        if ((res.status === 400 || res.status === 422) && body.stream_options && /stream_options/i.test(errText)) {
+          state.noStreamOptsUrls.add(base);
+          return streamOpenAIRound(modelInfo, apiMsgs, tools, roundState, onTick);
+        }
+        if ((res.status === 400 || res.status === 422) && body.reasoning_effort && /reasoning_effort/i.test(errText)) {
+          state.noEffortModels.add(modelInfo.key);
+          return streamOpenAIRound(modelInfo, apiMsgs, tools, roundState, onTick);
+        }
+        throw new Error("HTTP " + res.status + ": " + errText);
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      const tcAccum = [];
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split(/\r?\n/);
+        buffer = lines.pop() || "";
+
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (!line.startsWith("data:")) continue;
+          const payload = line.slice(5).trim();
+          if (payload === "[DONE]") continue;
+          let ev;
+          try { ev = JSON.parse(payload); } catch (_) { continue; }
+          if (ev.usage) roundState.usage = ev.usage;
+          if (ev.timings) roundState.timings = ev.timings;
+
+          for (const ch of ev.choices || []) {
+            if (ch.finish_reason) roundState.finishReason = ch.finish_reason;
+            const d = ch.delta || {};
+            const rPiece = d.reasoning_content || d.reasoning || "";
+            const cPiece = d.content || "";
+            if (rPiece || cPiece || (Array.isArray(d.tool_calls) && d.tool_calls.length)) {
+              if (roundState.tFirst === null) roundState.tFirst = performance.now();
+              roundState.chunks++;
+              roundState.thinking += rPiece;
+              roundState.content += cPiece;
+            }
+            if (Array.isArray(d.tool_calls)) {
+              for (let idxPos = 0; idxPos < d.tool_calls.length; idxPos++) {
+                const part = d.tool_calls[idxPos];
+                const idx = typeof part.index === "number" ? part.index : idxPos;
+                if (!tcAccum[idx]) {
+                  tcAccum[idx] = { id: part.id || `call_${Date.now()}_${idx}`, name: "", argsRaw: "" };
+                }
+                if (part.id) tcAccum[idx].id = part.id;
+                if (part.function) {
+                  if (part.function.name) tcAccum[idx].name += part.function.name;
+                  if (typeof part.function.arguments === "string") {
+                    tcAccum[idx].argsRaw += part.function.arguments;
+                  } else if (part.function.arguments && typeof part.function.arguments === "object") {
+                    tcAccum[idx].argsRaw = part.function.arguments;
+                  }
+                }
+              }
+              roundState.streamingToolCalls = tcAccum.filter(Boolean).map((tc) => ({
+                id: tc.id,
+                uid: `r${roundState.roundIndex || 0}:${tc.id}`,
+                name: tc.name.trim() || "tool_call",
+                argsRaw: tc.argsRaw,
+                status: "streaming",
+              }));
+            }
+          }
+        }
+        onTick();
+      }
+
+      roundState.toolCalls = tcAccum.filter(Boolean).map((tc) => ({
+        id: tc.id,
+        name: tc.name.trim(),
+        args: parseToolArgs(tc.argsRaw),
+      }));
+    }
+
+    async function streamOllamaRound(modelInfo, apiMsgs, tools, roundState, onTick) {
+      const base = modelInfo.endpoint.url;
+      const body = {
+        model: modelInfo.id,
+        messages: apiMsgs,
+        stream: true,
+      };
+      const options = {};
+      const temp = Number(state.cfg.temperature);
+      if (state.cfg.temperature !== "" && Number.isFinite(temp)) {
+        options.temperature = temp;
+      }
+      const maxTok = Number(state.cfg.maxTokens);
+      if (Number.isFinite(maxTok) && maxTok > 0) {
+        options.num_predict = maxTok;
+      }
+      if (Object.keys(options).length) body.options = options;
+      if (tools && tools.length) body.tools = tools;
+
+      const res = await fetch(requestUrl(base, "/api/chat"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        signal: state.controller.signal,
+      });
+      if (!res.ok) {
+        const errText = await res.text();
+        throw new Error("HTTP " + res.status + ": " + errText);
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      const collectedCalls = [];
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split(/\r?\n/);
+        buffer = lines.pop() || "";
+
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (!line) continue;
+          let ev;
+          try { ev = JSON.parse(line); } catch (_) { continue; }
+          const msg = ev.message || {};
+          if (msg.thinking || msg.content || (Array.isArray(msg.tool_calls) && msg.tool_calls.length)) {
+            if (roundState.tFirst === null) roundState.tFirst = performance.now();
+            roundState.chunks++;
+            if (msg.thinking) roundState.thinking += msg.thinking;
+            if (msg.content) roundState.content += msg.content;
+            if (Array.isArray(msg.tool_calls)) {
+              for (const tc of msg.tool_calls) {
+                const fn = tc.function || {};
+                if (fn.name) {
+                  collectedCalls.push({
+                    id: `ollama_${Date.now()}_${collectedCalls.length}`,
+                    name: fn.name,
+                    args: parseToolArgs(fn.arguments),
+                  });
+                }
+              }
+            }
+          }
+          if (ev.done) {
+            roundState.finishReason = ev.done_reason || "stop";
+            roundState.usage = {
+              prompt_tokens: ev.prompt_eval_count,
+              completion_tokens: ev.eval_count,
+            };
+            const evalNs = ev.eval_duration || 0;
+            const promptNs = ev.prompt_eval_duration || 0;
+            roundState.timings = {
+              predicted_per_second: evalNs > 0 && ev.eval_count ? ev.eval_count / (evalNs / 1e9) : null,
+              prompt_per_second: promptNs > 0 && ev.prompt_eval_count ? ev.prompt_eval_count / (promptNs / 1e9) : null,
+            };
+          }
+        }
+        onTick();
+      }
+      roundState.toolCalls = collectedCalls;
+    }
+
+    /* ---------- Send & Uncapped Tool Loop ---------- */
+
+    function computeMetrics(t0, roundState, totalCompletionTokens) {
+      const now = performance.now();
+      const wallS = (now - t0) / 1000;
+      const ttftMs = roundState.tFirst != null ? (roundState.tFirst - t0) : null;
+      const decodeWin = roundState.tFirst != null ? Math.max((now - roundState.tFirst) / 1000, 1e-4) : null;
+      const compToks = roundState.usage.completion_tokens ?? roundState.chunks;
+      const decodeTps = roundState.timings.predicted_per_second
+        ?? (decodeWin && compToks > 1 ? (compToks - 1) / decodeWin : null);
+      const prefillTps = roundState.timings.prompt_per_second ?? null;
+      const acceptance = roundState.timings.draft_n
+        ? (roundState.timings.draft_n_accepted || 0) / roundState.timings.draft_n
+        : null;
+      return {
+        ttftMs,
+        decodeTps,
+        prefillTps,
+        acceptance,
+        promptTokens: roundState.usage.prompt_tokens ?? null,
+        completionTokens: totalCompletionTokens || roundState.usage.completion_tokens || null,
+        wallS,
+        finishReason: roundState.finishReason,
+      };
     }
 
     async function sendMessage() {
+      if (state.busy) {
+        state.stopped = true;
+        declineAllPendingApprovals();
+        if (state.controller) state.controller.abort();
+        return;
+      }
+
       const promptText = els.promptInput.value.trim();
       if (!promptText && !state.pendingImage) return;
-      const model = els.modelSelect.value.trim();
-      if (!model) {
-        alert("No model selected. Click Refresh once the server is up.");
-        return;
+
+      let m = activeModel();
+      if (!m) {
+        await discoverServers();
+        m = activeModel();
+        if (!m) {
+          showToast("No reachable model server");
+          return;
+        }
       }
 
       const imageUrl = state.pendingImage ? state.pendingImage.dataUrl : null;
       const userContent = imageUrl
-        ? [{ type: "text", text: promptText || "Describe this image." }, { type: "image_url", image_url: { url: imageUrl } }]
+        ? [
+            { type: "text", text: promptText || "Describe this image." },
+            { type: "image_url", image_url: { url: imageUrl } },
+          ]
         : promptText;
 
-      const userMsg = { role: "user", content: userContent };
+      const userMsg = { role: "user", content: userContent, imageDataUrl: imageUrl || undefined };
       state.history.push(userMsg);
-
-      const userUi = appendMessageCard("user", imageUrl);
-      userUi.mdBody.innerHTML = renderMarkdown(promptText || "(image)");
+      if (state.history.length === 1) els.messages.innerHTML = "";
+      els.messages.appendChild(createUserCard(userMsg));
 
       els.promptInput.value = "";
+      autosizeComposer();
       clearPendingImage();
 
-      const ui = appendMessageCard("assistant", null);
-      ui.headMeta.textContent = model;
-
-      const reqMessages = [];
-      const sysText = els.systemPrompt.value.trim();
-      if (sysText) reqMessages.push({ role: "system", content: sysText });
-      reqMessages.push(...state.history);
-
-      const body = {
-        model,
-        messages: reqMessages,
-        temperature: Number(els.temperature.value || 0.6),
-        stream: true,
-        stream_options: { include_usage: true },
+      const turn = {
+        role: "assistant",
+        model: m.id,
+        content: "",
+        thinking: "",
+        tools: [],
+        roundLog: [],
+        metrics: {},
+        rounds: 0,
+        note: "",
+        error: "",
       };
-      const maxTok = Number(els.maxTokens.value);
-      if (Number.isFinite(maxTok) && maxTok > 0) {
-        body.max_tokens = maxTok;
-      }
-      const effort = els.reasoningEffort.value;
-      if (effort) body.reasoning_effort = effort;
+      state.history.push(turn);
+      const ui = createAssistantCard(turn);
+      els.messages.appendChild(ui.card);
+      scrollIfNearBottom(true);
 
-      state.controller = new AbortController();
-      els.sendBtn.disabled = true;
-      els.stopBtn.disabled = false;
+      state.busy = true;
+      state.stopped = false;
+      els.sendBtn.textContent = "Stop";
+      els.sendBtn.className = "danger";
 
       const t0 = performance.now();
-      let tFirst = null;
-      let reasoningText = "";
-      let contentText = "";
-      let chunks = 0;
-      let usage = {};
-      let timings = {};
-      let finishReason = null;
+      let totalCompletion = 0;
 
       try {
-        const res = await fetch(requestUrl(apiBase(), "/v1/chat/completions"), {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-          signal: state.controller.signal,
-        });
-        if (!res.ok) {
-          const errText = await res.text();
-          throw new Error("HTTP " + res.status + ": " + errText);
-        }
+        for (let round = 0; !state.stopped; round++) {
+          turn.rounds = round + 1;
+          const prefixThinking = turn.thinking ? turn.thinking + "\n" : "";
+          const prefixContent = turn.content ? turn.content + "\n\n" : "";
 
-        const reader = res.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = "";
-        let renderScheduled = false;
+          const roundState = {
+            roundIndex: round,
+            tFirst: null,
+            chunks: 0,
+            thinking: "",
+            content: "",
+            usage: {},
+            timings: {},
+            finishReason: null,
+            toolCalls: [],
+            streamingToolCalls: [],
+          };
 
-        const flushRender = () => {
-          renderScheduled = false;
-          if (reasoningText) {
-            ui.thinkingBox.style.display = "block";
-            ui.thinkingSummary.textContent = "Reasoning (" + reasoningText.length + " chars)";
-            ui.thinkingBody.textContent = reasoningText;
-          }
-          ui.mdBody.innerHTML = renderMarkdown(contentText);
-          const now = performance.now();
-          const wallS = (now - t0) / 1000;
-          const ttftMs = tFirst != null ? (tFirst - t0) : null;
-          const decodeWindowS = tFirst != null ? Math.max((now - tFirst) / 1000, 1e-4) : null;
-          const compToks = usage.completion_tokens ?? chunks;
-          const decodeTps = timings.predicted_per_second
-            ?? (decodeWindowS && compToks > 1 ? (compToks - 1) / decodeWindowS : null);
-          const acceptance = timings.draft_n ? (timings.draft_n_accepted || 0) / timings.draft_n : null;
-          updateMetrics(ui, {
-            ttftMs,
-            decodeTps,
-            promptTokens: usage.prompt_tokens,
-            completionTokens: usage.completion_tokens,
-            acceptance,
-            wallS,
-            finishReason,
-          });
-          els.messages.scrollTop = els.messages.scrollHeight;
-        };
+          let renderPending = false;
+          const syncTurnFromRound = (streaming) => {
+            turn.thinking = prefixThinking + roundState.thinking;
+            turn.content = prefixContent + roundState.content;
+            turn.streamingTools = streaming ? roundState.streamingToolCalls : [];
+            const roundComp = roundState.usage.completion_tokens ?? 0;
+            turn.metrics = computeMetrics(t0, roundState, totalCompletion + roundComp);
+            updateAssistantCard(ui, turn, streaming);
+            scrollIfNearBottom(false);
+          };
 
-        while (true) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split(/\r?\n/);
-          buffer = lines.pop() || "";
+          const onTick = () => {
+            if (!renderPending) {
+              renderPending = true;
+              requestAnimationFrame(() => {
+                renderPending = false;
+                syncTurnFromRound(true);
+              });
+            }
+          };
 
-          for (const rawLine of lines) {
-            const line = rawLine.trim();
-            if (!line.startsWith("data:")) continue;
-            const payload = line.slice(5).trim();
-            if (payload === "[DONE]") continue;
-            let ev;
-            try { ev = JSON.parse(payload); } catch (_) { continue; }
-            if (ev.usage) usage = ev.usage;
-            if (ev.timings) timings = ev.timings;
-            for (const ch of ev.choices || []) {
-              if (ch.finish_reason) finishReason = ch.finish_reason;
-              const d = ch.delta || {};
-              const rPiece = d.reasoning_content || d.reasoning || "";
-              const cPiece = d.content || "";
-              if (rPiece || cPiece) {
-                if (tFirst === null) tFirst = performance.now();
-                chunks++;
-                reasoningText += rPiece;
-                contentText += cPiece;
-              }
+          state.controller = new AbortController();
+          let tools = state.noToolsModels.has(m.key) ? null : toolDefinitions();
+          const runner = m.endpoint.kind === "ollama" ? streamOllamaRound : streamOpenAIRound;
+
+          try {
+            await runner(m, buildApiMessages(m.endpoint.kind, Boolean(tools)), tools, roundState, onTick);
+          } catch (err) {
+            if (err.name === "AbortError" || state.stopped) throw err;
+            if (tools && /tool|function/i.test(String(err.message || err))) {
+              state.noToolsModels.add(m.key);
+              tools = null;
+              turn.note = m.endpoint.kind === "openai"
+                ? "File tools off for this model (server rejected tool calling)."
+                : "File tools off: this model does not support tools.";
+              roundState.thinking = "";
+              roundState.content = "";
+              roundState.toolCalls = [];
+              await runner(m, buildApiMessages(m.endpoint.kind, false), null, roundState, onTick);
+            } else {
+              throw err;
             }
           }
-          if (!renderScheduled) {
-            renderScheduled = true;
-            requestAnimationFrame(flushRender);
+
+          totalCompletion += roundState.usage.completion_tokens ?? roundState.chunks;
+          const calls = state.stopped ? [] : roundState.toolCalls;
+          const roundEntry = {
+            content: roundState.content,
+            tool_calls: [],
+          };
+          turn.roundLog.push(roundEntry);
+
+          if (!calls.length) {
+            syncTurnFromRound(false);
+            break;
           }
+
+          const roundUiTools = calls.map((tc) => ({
+            id: tc.id,
+            uid: `r${round}:${tc.id}`,
+            name: tc.name,
+            args: tc.args,
+            status: "running",
+            diffPreview: "",
+            result: "",
+          }));
+          turn.tools.push(...roundUiTools);
+          syncTurnFromRound(false);
+          updateAssistantCard(ui, turn, true);
+          scrollIfNearBottom(false);
+
+          for (let i = 0; i < calls.length; i++) {
+            if (state.stopped) break;
+            const tc = calls[i];
+            const uiTool = roundUiTools[i];
+            const resultText = await executeToolCall(uiTool, ui, turn);
+            uiTool.result = resultText;
+            roundEntry.tool_calls.push({
+              id: tc.id,
+              name: tc.name,
+              args: tc.args,
+              result: resultText,
+            });
+            updateAssistantCard(ui, turn, true);
+            scrollIfNearBottom(false);
+          }
+          await saveCurrentThread();
         }
-        flushRender();
-        state.history.push({ role: "assistant", content: contentText });
       } catch (err) {
-        if (err.name === "AbortError") {
-          ui.errorEl.style.display = "block";
-          ui.errorEl.textContent = "Stopped by user.";
+        if (err.name === "AbortError" || state.stopped) {
+          turn.error = turn.content ? "Stopped by user." : "Stopped.";
         } else {
-          ui.errorEl.style.display = "block";
-          ui.errorEl.textContent = String(err.message || err);
+          turn.error = String(err.message || err);
         }
       } finally {
+        state.busy = false;
         state.controller = null;
-        els.sendBtn.disabled = false;
-        els.stopBtn.disabled = true;
-        refreshMemBadge(apiBase());
+        turn.streamingTools = [];
+        els.sendBtn.textContent = "Send";
+        els.sendBtn.className = "primary";
+        updateAssistantCard(ui, turn, false);
+        await saveCurrentThread();
+        refreshMemBadge();
       }
+    }
+
+    /* ---------- Composer & Image Attachments ---------- */
+
+    function autosizeComposer() {
+      const q = els.promptInput;
+      q.style.height = "auto";
+      q.style.height = Math.min(Math.max(q.scrollHeight, 44), 220) + "px";
+    }
+
+    function attachImageFile(file) {
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        state.pendingImage = { name: file.name || "pasted-image.png", dataUrl: reader.result };
+        els.attachThumb.src = reader.result;
+        els.attachName.textContent = state.pendingImage.name;
+        els.attachPreview.classList.add("active");
+        updateVisionWarning();
+      };
+      reader.readAsDataURL(file);
     }
 
     function clearPendingImage() {
       state.pendingImage = null;
       els.imageInput.value = "";
       els.attachPreview.classList.remove("active");
+      updateVisionWarning();
     }
+
+    /* ---------- Settings Modal ---------- */
+
+    function openSettings() {
+      els.cfgExtraUrls.value = state.cfg.extraUrls || "";
+      els.cfgApiKey.value = state.cfg.apiKey || "";
+      els.cfgTemp.value = state.cfg.temperature ?? "0.6";
+      els.cfgMaxTokens.value = state.cfg.maxTokens ?? "8192";
+      els.cfgFilesMode.value = state.cfg.filesMode || "read+write";
+      els.cfgConfirmWrites.checked = Boolean(state.cfg.confirmWrites);
+      els.cfgSystemPrompt.value = state.cfg.systemPrompt || "";
+      els.settingsModal.classList.add("open");
+    }
+
+    function closeSettings() {
+      els.settingsModal.classList.remove("open");
+    }
+
+    function saveSettingsFromModal() {
+      state.cfg.extraUrls = els.cfgExtraUrls.value.trim();
+      state.cfg.apiKey = els.cfgApiKey.value;
+      state.cfg.temperature = els.cfgTemp.value.trim();
+      state.cfg.maxTokens = els.cfgMaxTokens.value.trim();
+      state.cfg.filesMode = els.cfgFilesMode.value;
+      state.cfg.confirmWrites = els.cfgConfirmWrites.checked;
+      state.cfg.systemPrompt = els.cfgSystemPrompt.value;
+      state.noToolsModels.clear();
+      state.noEffortModels.clear();
+      saveCfg();
+      updateFilesModeChip();
+      closeSettings();
+      discoverServers({ manual: true });
+    }
+
+    /* ---------- Event Wiring ---------- */
+
+    els.messages.addEventListener("click", (e) => {
+      if (!e.target.classList.contains("copy-code-btn")) return;
+      const wrap = e.target.closest(".code-wrap");
+      const codeEl = wrap && wrap.querySelector("pre code");
+      if (codeEl) copyWithFeedback(codeEl.textContent, e.target);
+    });
+
+    els.refreshBtn.addEventListener("click", () => discoverServers({ manual: true }));
+    els.modelSelect.addEventListener("change", () => {
+      state.userPinnedKey = els.modelSelect.value;
+      state.cfg.selectedKey = els.modelSelect.value;
+      saveCfg();
+      const sel = activeModel();
+      if (sel) {
+        els.statusPill.className = "status-pill ok";
+        els.statusText.textContent = sel.endpoint.label;
+      }
+      refreshMemBadge();
+      updateVisionWarning();
+      renderEmptyState();
+    });
+
+    els.workspaceToggleBtn.addEventListener("click", () => setSidebarOpen(!state.cfg.sidebarOpen));
+    els.filesModeBtn.addEventListener("click", cycleFilesMode);
+    els.settingsBtn.addEventListener("click", openSettings);
+    els.settingsCloseX.addEventListener("click", closeSettings);
+    els.settingsCancelBtn.addEventListener("click", closeSettings);
+    els.settingsSaveBtn.addEventListener("click", saveSettingsFromModal);
+    els.settingsModal.addEventListener("click", (e) => {
+      if (e.target === els.settingsModal) closeSettings();
+    });
+
+    els.tabFilesBtn.addEventListener("click", () => switchSideTab("files"));
+    els.tabThreadsBtn.addEventListener("click", () => switchSideTab("threads"));
+    els.filesRefreshBtn.addEventListener("click", loadFileList);
+    els.newChatBtn.addEventListener("click", startNewThread);
+
+    els.wsOpenBtn.addEventListener("click", async () => {
+      if (state.busy) return;
+      try {
+        const info = await apiJson("/api/workspace", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ path: els.wsPathInput.value.trim() }),
+        });
+        applyWorkspaceInfo(info);
+        els.fileDrawer.classList.remove("open");
+        state.openFilePath = null;
+        startNewThread();
+        await Promise.all([loadFileList(), loadThreadList()]);
+        showToast("Workspace: " + info.name);
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+
+    els.wsPathInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        els.wsOpenBtn.click();
+      }
+    });
+
+    els.wsNewBtn.addEventListener("click", async () => {
+      if (state.busy) return;
+      try {
+        const info = await apiJson("/api/workspace/new", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({}),
+        });
+        applyWorkspaceInfo(info);
+        els.fileDrawer.classList.remove("open");
+        state.openFilePath = null;
+        startNewThread();
+        await Promise.all([loadFileList(), loadThreadList()]);
+        showToast("New folder: " + info.name);
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+
+    els.wsDefaultBtn.addEventListener("click", async () => {
+      if (state.busy || !state.workspace) return;
+      els.wsPathInput.value = state.workspace.default_path;
+      els.wsOpenBtn.click();
+    });
+
+    els.wsRevealBtn.addEventListener("click", async () => {
+      try {
+        await apiJson("/api/workspace/reveal", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({}),
+        });
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+
+    els.fileCloseBtn.addEventListener("click", () => {
+      els.fileDrawer.classList.remove("open");
+      state.openFilePath = null;
+      renderFileList();
+    });
+
+    els.fileSaveBtn.addEventListener("click", async () => {
+      if (!state.openFilePath) return;
+      try {
+        const res = await apiJson("/api/files/write", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ path: state.openFilePath, content: els.fileEditor.value }),
+        });
+        showToast(res.summary);
+        await loadFileList();
+      } catch (err) {
+        showToast("Save error: " + err.message);
+      }
+    });
+
+    els.fileQuoteBtn.addEventListener("click", () => {
+      if (!state.openFilePath) return;
+      const snippet = `Regarding \`${state.openFilePath}\`: `;
+      els.promptInput.value = els.promptInput.value ? (els.promptInput.value + "\n" + snippet) : snippet;
+      autosizeComposer();
+      els.promptInput.focus();
+    });
 
     els.attachBtn.addEventListener("click", () => els.imageInput.click());
     els.clearAttachBtn.addEventListener("click", clearPendingImage);
     els.imageInput.addEventListener("change", () => {
-      const file = els.imageInput.files && els.imageInput.files[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        state.pendingImage = { name: file.name, dataUrl: reader.result };
-        els.attachThumb.src = reader.result;
-        els.attachName.textContent = file.name;
-        els.attachPreview.classList.add("active");
-      };
-      reader.readAsDataURL(file);
+      const f = els.imageInput.files && els.imageInput.files[0];
+      if (f) attachImageFile(f);
     });
 
-    els.refreshBtn.addEventListener("click", refreshConnection);
-    els.scanBtn.addEventListener("click", scanEndpoints);
-    els.baseUrl.addEventListener("change", refreshConnection);
-    els.maxTokens.addEventListener("change", () => {
-      localStorage.setItem("lab.chatHarness.maxTokens", els.maxTokens.value);
+    els.promptInput.addEventListener("paste", (e) => {
+      const items = e.clipboardData && e.clipboardData.items;
+      if (!items) return;
+      for (const item of items) {
+        if (item.type && item.type.startsWith("image/")) {
+          e.preventDefault();
+          attachImageFile(item.getAsFile());
+          break;
+        }
+      }
     });
-    els.sendBtn.addEventListener("click", sendMessage);
-    els.stopBtn.addEventListener("click", () => state.controller && state.controller.abort());
-    els.clearBtn.addEventListener("click", () => {
-      if (state.controller) state.controller.abort();
-      state.history = [];
-      els.messages.querySelectorAll(".msg").forEach((n) => n.remove());
-      if (els.emptyState) els.emptyState.style.display = "block";
-    });
+
+    els.promptInput.addEventListener("input", autosizeComposer);
     els.promptInput.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && !e.shiftKey) {
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
         sendMessage();
       }
     });
-    document.querySelectorAll("button.preset").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        els.promptInput.value = btn.dataset.prompt || "";
-        els.promptInput.focus();
-      });
+
+    els.effortSelect.value = state.cfg.effort || "";
+    els.effortSelect.addEventListener("change", () => {
+      state.cfg.effort = els.effortSelect.value;
+      saveCfg();
     });
 
-    refreshConnection();
-    scanEndpoints();
+    els.sendBtn.addEventListener("click", sendMessage);
+
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && els.settingsModal.classList.contains("open")) {
+        closeSettings();
+      }
+    });
+
+    window.addEventListener("focus", () => {
+      if (Date.now() - state.lastDiscoverMs > 5000 && !state.busy) {
+        discoverServers();
+      }
+    });
+
+    /* ---------- Boot ---------- */
+    setSidebarOpen(window.innerWidth > 860 ? state.cfg.sidebarOpen : false);
+    updateFilesModeChip();
+    renderEmptyState();
+    loadWorkspace();
+    discoverServers();
   </script>
 </body>
 </html>

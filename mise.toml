@@ -78,7 +78,7 @@ exec bash "$LAB_ROOT/models/$m/scripts/serve.sh" "$@"
 '''
 
 [tasks.chat]
-description = "Start the local HTML/JS chat client (default http://127.0.0.1:8088/; pass -- --port N or --open)"
+description = "Start the local HTML/JS chat & coding-agent UI (default http://127.0.0.1:8088/; pass -- --port N --workspace DIR --open)"
 run = 'python3 "$LAB_ROOT/scripts/chat-client.py"'
 
 [tasks.report]
