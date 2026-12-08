@@ -2223,7 +2223,14 @@
 
     function renderToolCards(ui, tools, streamingTools) {
       const container = ui.toolList;
-      const allTools = [...(tools || []), ...(streamingTools || [])];
+      // A streamed tool call and its finished entry share a key (`r<round>:<id>`). A render tick queued while
+      // streaming can fire after the round ends and re-add the streamed copy, which would overwrite the finished
+      // card (and its approval bar). The finished entry always wins.
+      const finalKeys = new Set((tools || []).map((tc) => tc.uid || tc.id));
+      const allTools = [
+        ...(tools || []),
+        ...(streamingTools || []).filter((tc) => !finalKeys.has(tc.uid || tc.id)),
+      ];
       if (!allTools.length) {
         container.style.display = "none";
         container.innerHTML = "";
