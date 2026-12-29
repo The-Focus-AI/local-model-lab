@@ -65,7 +65,7 @@ def token_count(base, text, key=None):
     return len(text) // 4, "estimate"
 
 
-def stream_rate(base, model, prompt, key=None, window=20.0):
+def stream_rate(base, model, prompt, key=None, window=20.0, reasoning_effort=None):
     """Decode tok/s from the server's own accounting, not from counting streamed chunks.
 
     With speculative decoding one streamed chunk can carry several accepted tokens, so a chunk count
@@ -77,6 +77,9 @@ def stream_rate(base, model, prompt, key=None, window=20.0):
     body = {"model": model, "messages": [{"role": "user", "content": prompt}], "temperature": 0.8,
             "enable_thinking": False,
             "stream": True, "stream_options": {"include_usage": True}, "max_tokens": 1024}
+    if reasoning_effort:
+        del body["enable_thinking"]
+        body["reasoning_effort"] = reasoning_effort
     headers = dict(UA)
     if key:
         headers["Authorization"] = f"Bearer {key}"
@@ -185,10 +188,18 @@ def main():
     ap.add_argument("--out", required=True, help="JSON result path, inside the model directory")
     ap.add_argument("--min-tps", type=float, default=15.0)
     ap.add_argument("--no-thinking", action="store_true", help="mark the reasoning gate n/a")
+    ap.add_argument("--reasoning-effort", help="set OpenAI reasoning_effort on all requests for always-thinking models")
+    ap.add_argument("--short-max-tokens", type=int, help="override the chat, vision and retrieval output caps")
+    ap.add_argument("--direct-answers", action="store_true",
+                    help="disable thinking for the short chat and vision answers only")
     ap.add_argument("--vision", action="store_true")
     ap.add_argument("--only", default="", help="comma-separated subset of gates, e.g. speed,context")
     ap.add_argument("--tag", default=time.strftime("%Y%m%dT%H%M%S"))
     a = ap.parse_args()
+    if a.reasoning_effort and (a.no_thinking or a.direct_answers):
+        ap.error("--reasoning-effort conflicts with --no-thinking and --direct-answers")
+    if a.short_max_tokens is not None and a.short_max_tokens < 1:
+        ap.error("--short-max-tokens must be positive")
     base, key = a.base_url.rstrip("/"), os.environ.get("LAB_API_KEY")
     only = {g.strip() for g in a.only.split(",") if g.strip()}
 
@@ -199,6 +210,14 @@ def main():
            "model": a.model, "ctx": a.ctx, "only": sorted(only) or "all",
            "gates": {}, "evidence": {}, "notes": []}
     ok = {}
+    effort = {}
+    if a.reasoning_effort:
+        effort["reasoning_effort"] = res["reasoning_effort"] = a.reasoning_effort
+    if a.short_max_tokens:
+        res["short_max_tokens"] = a.short_max_tokens
+    direct = {"enable_thinking": False} if a.direct_answers else {}
+    if direct:
+        res["direct_answers"] = ["chat", "vision"] if a.vision else ["chat"]
 
     def log(*msg):
         print(time.strftime("%H:%M:%S"), *msg, flush=True)
@@ -222,7 +241,7 @@ def main():
     try:
         if want("chat"):
             c, u, secs = chat(base, a.model, [{"role": "user", "content": "Name three primary colors, comma separated."}],
-                              key=key, max_tokens=120)
+                              key=key, max_tokens=a.short_max_tokens or 120, **direct, **effort)
             content = ((c.get("message") or {}).get("content") or "").strip()
             ok["chat"] = bool(content) and c.get("finish_reason") == "stop" and len(content) < 400
             res["evidence"]["chat"] = {"content": content[:300], "finish": c.get("finish_reason"),
@@ -234,7 +253,7 @@ def main():
                 res["gates"]["reasoning"] = "n/a"
             else:
                 c, u, secs = chat(base, a.model, [{"role": "user", "content": "What is 17 * 23? Reply with only the number."}],
-                                  key=key, max_tokens=2048)
+                                  key=key, max_tokens=2048, **effort)
                 msg = c.get("message") or {}
                 thinking = (msg.get("reasoning_content") or msg.get("reasoning") or "")
                 content = msg.get("content") or ""
@@ -248,7 +267,7 @@ def main():
             tool = {"type": "function", "function": {"name": "get_weather", "description": "Current weather for a city",
                     "parameters": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]}}}
             msgs = [{"role": "user", "content": "What's the weather in Paris right now? Use the tool and repeat the code it gives you."}]
-            c, u, secs = chat(base, a.model, msgs, key=key, tools=[tool], max_tokens=1024)
+            c, u, secs = chat(base, a.model, msgs, key=key, tools=[tool], max_tokens=1024, **effort)
             msg = c.get("message") or {}
             calls = msg.get("tool_calls") or []
             args = {}
@@ -263,7 +282,7 @@ def main():
                 msgs += [{"role": "assistant", "content": msg.get("content") or "", "tool_calls": calls},
                          {"role": "tool", "tool_call_id": calls[0].get("id", "0"),
                           "content": json.dumps({"city": "Paris", "temp_c": 17, "sky": "overcast", "code": code})}]
-                c2, _, _ = chat(base, a.model, msgs, key=key, tools=[tool], max_tokens=1024)
+                c2, _, _ = chat(base, a.model, msgs, key=key, tools=[tool], max_tokens=1024, **effort)
                 m2 = c2.get("message") or {}
                 reply = m2.get("content") or ""
                 second = {"finish": c2.get("finish_reason"), "calls_again": len(m2.get("tool_calls") or []),
@@ -276,7 +295,7 @@ def main():
         if want("context"):
             prompt, code, n_prompt, counted = sized_document(base, a.ctx, key)
             c, u, secs = chat(base, a.model, [{"role": "user", "content": prompt}], key=key,
-                              temperature=0.0, enable_thinking=False, max_tokens=64)
+                              temperature=0.0, max_tokens=a.short_max_tokens or 64, **(effort or {"enable_thinking": False}))
             answer = ((c.get("message") or {}).get("content") or "")
             got = u.get("prompt_tokens") or n_prompt
             ok["context"] = code in answer and got >= a.ctx * 0.6
@@ -287,7 +306,8 @@ def main():
             log("context:", ok["context"], "prompt_tokens", got, f"{got / a.ctx:.0%} of window", f"{secs:.1f}s")
 
         if want("speed"):
-            rate = stream_rate(base, a.model, "Write a detailed 600-word story about a lighthouse keeper.", key=key)
+            rate = stream_rate(base, a.model, "Write a detailed 600-word story about a lighthouse keeper.",
+                               key=key, reasoning_effort=a.reasoning_effort)
             ok["speed"] = (rate.get("tps") or 0) >= a.min_tps
             res["evidence"]["speed"] = rate
             log("speed:", ok["speed"], rate.get("tps"), "tok/s", rate.get("speculation") or "")
@@ -296,7 +316,7 @@ def main():
             msgs = [{"role": "user", "content": [
                 {"type": "text", "text": "What is the dominant colour of this image? One word."},
                 {"type": "image_url", "image_url": {"url": data_url(png_red())}}]}]
-            c, u, secs = chat(base, a.model, msgs, key=key, max_tokens=64)
+            c, u, secs = chat(base, a.model, msgs, key=key, max_tokens=a.short_max_tokens or 64, **direct, **effort)
             content = ((c.get("message") or {}).get("content") or "").lower()
             ok["vision"] = "red" in content or "rouge" in content
             res["evidence"]["vision"] = {"content": content[:200], "seconds": round(secs, 2)}

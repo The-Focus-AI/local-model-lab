@@ -14,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 import difflib
 import fnmatch
+import hashlib
 import http.client
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -25,12 +26,14 @@ import random
 import re
 import secrets
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
 import threading
 import time
 from typing import Any
+import unicodedata
 import urllib.parse
 import webbrowser
 
@@ -162,13 +165,15 @@ def resolve_workspace_path(root: Path, rel: str) -> Path:
     return candidate
 
 
-def _atomic_write_text(path: Path, text: str) -> None:
+def _atomic_write_text(path: Path, text: str, mode: int | None = None) -> None:
     """Write UTF-8 text atomically via a same-directory temporary file."""
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(prefix=".tmp-", dir=str(path.parent))
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as fh:
             fh.write(text)
+            if mode is not None:
+                os.fchmod(fh.fileno(), mode & 0o777)
         os.replace(tmp_name, path)
     except BaseException:
         try:
@@ -187,6 +192,188 @@ def _read_utf8_text(path: Path) -> str:
         return raw.decode("utf-8")
     except UnicodeDecodeError as exc:
         raise ValueError(f"file is not valid UTF-8 text: {exc}") from exc
+
+
+_HUNK = re.compile(r"@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(?: .*)?")
+_NO_NEWLINE = r"\ No newline at end of file"
+
+
+@dataclass
+class _PatchEdit:
+    path: str
+    before: str | None
+    after: str | None
+    mode: int | None
+    diff: str
+
+
+def _patch_target(root: Path, name: str) -> Path:
+    # Patch names must be unambiguous. Never rebase an absolute path, follow a
+    # link or treat two spellings of the same macOS file as independent edits.
+    parts = name.split("/")
+    if (not name or name != name.strip() or "\\" in name or re.match(r"^[a-zA-Z]:", name)
+            or any(ord(c) < 32 for c in name)
+            or any(p in ("", ".", "..") or p.casefold() in APP_PRIVATE_TOP for p in parts)):
+        raise ConfinementError(f"Invalid workspace patch path: {name!r}")
+    cur = root
+    for part in parts:
+        cur = cur / part
+        if cur.is_symlink():
+            raise ConfinementError(f"Patch path contains a symlink: {name}")
+        if cur != root / name and cur.exists() and not cur.is_dir():
+            raise ValueError(f"Expected a folder in patch path: {name}")
+    return resolve_workspace_path(root, name)
+
+
+def _patch_hunks(lines: list[str], pos: int, name: str, text: str) -> tuple[str, int]:
+    """Apply ordered unified hunks in memory at exact offsets, without fuzzy matching."""
+    newline = "\r\n" if "\r\n" in text else "\n"
+    if newline == "\r\n" and "\n" in text.replace("\r\n", ""):
+        raise ValueError(f"Mixed line endings in {name}")
+    source = text.split(newline)
+    source = [line + "\n" for line in source[:-1]] + ([source[-1]] if source[-1] else [])
+    result: list[str] = []
+    cursor = 0
+    if pos >= len(lines) or not lines[pos].startswith("@@ "):
+        raise ValueError(f"Missing unified diff hunk for {name}")
+    while pos < len(lines) and lines[pos].startswith("@@ "):
+        header = _HUNK.fullmatch(lines[pos])
+        if not header:
+            raise ValueError(f"Malformed hunk header at patch line {pos + 1}")
+        old, n_old, new, n_new = (int(n) if n is not None else 1 for n in header.groups())
+        # A zero-count range indicates a position *after* the named line.
+        start, dest = old - int(n_old > 0), new - int(n_new > 0)
+        if not cursor <= start <= len(source) or start + n_old > len(source):
+            raise ValueError(f"Overlapping or out-of-range hunk in {name} at line {old}")
+        result.extend(source[cursor:start])
+        if dest != len(result):
+            raise ValueError(f"Inconsistent new line number in {name} at line {new}")
+        pos += 1
+        cursor = start
+        while cursor < start + n_old or len(result) < dest + n_new:
+            if pos >= len(lines) or not lines[pos] or lines[pos][0] not in " +-":
+                raise ValueError(f"Incomplete hunk in {name} at patch line {pos + 1}")
+            sign, content = lines[pos][0], lines[pos][1:]
+            pos += 1
+            if pos < len(lines) and lines[pos] == _NO_NEWLINE:
+                pos += 1
+            else:
+                content += "\n"
+            if sign != "+":
+                if cursor >= start + n_old or source[cursor] != content:
+                    raise ValueError(f"Patch does not match {name} at line {cursor + 1}")
+                cursor += 1
+            if sign != "-":
+                if len(result) >= dest + n_new:
+                    raise ValueError(f"Incorrect hunk counts in {name}")
+                result.append(content)
+    result.extend(source[cursor:])
+    if any(not line.endswith("\n") for line in result[:-1]):
+        raise ValueError(f"Missing newline before the end of {name}")
+    return "".join(result).replace("\n", newline), pos
+
+
+def _plan_patch(root: Path, patch: str) -> list[_PatchEdit]:
+    if not isinstance(patch, str) or not patch.strip() or "\x00" in patch:
+        raise ValueError("Expected a non-empty UTF-8 unified diff")
+    lines = patch.replace("\r\n", "\n").rstrip("\n").split("\n")
+    changes: list[_PatchEdit] = []
+    seen: set[Path] = set()
+    pos = 0
+    while pos < len(lines):
+        # Accept the informational headers of a normal git diff. The only
+        # filesystem paths used below come from the validated ---/+++ pair.
+        if lines[pos].startswith("diff --git "):
+            pos += 1
+            while pos < len(lines) and re.fullmatch(
+                r"index [0-9a-f]+\.\.[0-9a-f]+(?: 100(?:644|755))?|(?:new|deleted) file mode 100644",
+                lines[pos],
+            ):
+                pos += 1
+        if pos + 1 >= len(lines) or not lines[pos].startswith("--- ") or not lines[pos + 1].startswith("+++ "):
+            raise ValueError(f"Expected --- and +++ file headers at patch line {pos + 1}")
+        old, new = (line[4:].split("\t", 1)[0] for line in lines[pos:pos + 2])
+        pos += 2
+        create, delete = old == "/dev/null", new == "/dev/null"
+        if (create or old.startswith("a/")) and (delete or new.startswith("b/")):
+            old, new = old if create else old[2:], new if delete else new[2:]
+        if (create and delete) or (not create and not delete and old != new):
+            raise ValueError("A patch must create, edit or delete a file. Renames are unsupported")
+        name = old if delete else new
+        target = _patch_target(root, name)
+        key = Path(unicodedata.normalize("NFC", name).casefold())
+        if key in seen or any(key in p.parents or p in key.parents for p in seen):
+            raise ValueError(f"Repeated or conflicting patch path: {name}")
+        seen.add(key)
+        before, mode = None, None
+        if create:
+            if target.exists():
+                raise ValueError(f"File already exists: {name}")
+        else:
+            if not target.is_file():
+                raise ValueError(f"Expected an existing regular file: {name}")
+            before = _read_utf8_text(target)
+            if "\x00" in before:
+                raise ValueError(f"Binary file: {name}")
+            mode = stat.S_IMODE(target.stat().st_mode)
+        first = pos
+        updated, pos = _patch_hunks(lines, pos, name, before or "")
+        if delete and updated:
+            raise ValueError(f"Deletion must remove all of {name}")
+        after = None if delete else updated
+        if before == after:
+            raise ValueError(f"Patch leaves {name} unchanged")
+        headers = ["--- " + ("/dev/null" if create else "a/" + name),
+                   "+++ " + ("/dev/null" if delete else "b/" + name)]
+        diff = "\n".join(headers + lines[first:pos]) + "\n"
+        changes.append(_PatchEdit(name, before, after, mode, diff))
+    return changes
+
+
+def _commit_patch(root: Path, changes: list[_PatchEdit]) -> None:
+    """Validate the full plan before writing. Restore prior contents on an I/O failure."""
+    completed: list[_PatchEdit] = []
+    new_dirs: list[Path] = []
+    try:
+        for change in changes:
+            target = _patch_target(root, change.path)
+            if change.before is None:
+                if target.exists():
+                    raise ValueError(f"File appeared while patching: {change.path}")
+                missing = []
+                for parent in target.parents:
+                    if parent.exists():
+                        break
+                    missing.append(parent)
+                for parent in reversed(missing):
+                    parent.mkdir()
+                    new_dirs.append(parent)
+            elif not target.is_file() or _read_utf8_text(target) != change.before:
+                raise ValueError(f"File changed while patching: {change.path}")
+            if change.after is None:
+                target.unlink()
+            else:
+                _atomic_write_text(target, change.after, change.mode)
+            completed.append(change)
+    except BaseException as exc:
+        failed = []
+        for change in reversed(completed):
+            try:
+                target = _patch_target(root, change.path)
+                if change.before is None:
+                    target.unlink()
+                else:
+                    _atomic_write_text(target, change.before, change.mode)
+            except (OSError, ValueError):
+                failed.append(change.path)
+        for folder in reversed(new_dirs):
+            try:
+                folder.rmdir()
+            except OSError:
+                pass
+        if failed:
+            raise OSError("Rollback failed for " + ", ".join(failed)) from exc
+        raise
 
 
 class WorkspaceManager:
@@ -219,6 +406,7 @@ class WorkspaceManager:
                 "default_path": str(self.default_path),
                 "workspaces_parent": str(self.workspaces_parent),
                 "thread_count": thread_count,
+                "supports_patch": True,
             }
 
     def set_workspace(self, path_str: str) -> dict[str, Any]:
@@ -389,7 +577,10 @@ class WorkspaceManager:
             raise ValueError("target path is an existing directory")
 
         created = not target.exists()
-        _atomic_write_text(target, content)
+        with self._lock:
+            if self.root != root:
+                raise ValueError("Workspace changed before writing")
+            _atomic_write_text(resolve_workspace_path(root, path), content)
         size_bytes = target.stat().st_size
         rel_p = self._rel_display(root_real, target)
         verb = "Created" if created else "Replaced"
@@ -426,7 +617,10 @@ class WorkspaceManager:
         updated = current.replace(old_text, new_text, 1)
         rel_p = self._rel_display(root_real, target)
         diff = _build_unified_diff(rel_p, current, updated)
-        _atomic_write_text(target, updated)
+        with self._lock:
+            if self.root != root or _read_utf8_text(resolve_workspace_path(root, path)) != current:
+                raise ValueError("File or workspace changed before editing")
+            _atomic_write_text(target, updated)
         size_bytes = target.stat().st_size
         return {
             "path": rel_p,
@@ -434,6 +628,34 @@ class WorkspaceManager:
             "size_bytes": size_bytes,
             "summary": f"Edited {rel_p} ({size_bytes} bytes)",
         }
+
+    def apply_patch(self, patch: str, *, preview: bool = False, revision: str | None = None) -> dict[str, Any]:
+        """Preview or commit a multi-file unified diff against one workspace snapshot."""
+        if not isinstance(preview, bool) or (revision is not None and not isinstance(revision, str)):
+            raise ValueError("Expected a boolean preview and a string revision")
+        with self._lock:
+            root = self.root.resolve(strict=True)
+            changes = _plan_patch(root, patch)
+            # Bind approval to this workspace, the exact operation and every
+            # affected file, including any lines outside the displayed hunks.
+            digest = hashlib.sha256()
+            digest.update(json.dumps([str(root), patch]).encode())
+            for change in changes:
+                digest.update(json.dumps([change.path, change.mode, change.before]).encode())
+            current = digest.hexdigest()
+            if revision is not None and revision != current:
+                raise ValueError("Patch or workspace changed since preview. Preview it again.")
+            if not preview:
+                _commit_patch(root, changes)
+            paths = [c.path for c in changes]
+            verb = "Previewing" if preview else "Patched"
+            return {
+                "paths": paths,
+                "deleted": [c.path for c in changes if c.after is None],
+                "revision": current,
+                "diff": "".join(c.diff for c in changes),
+                "summary": f"{verb} {len(paths)} file{'s' if len(paths) != 1 else ''}: {', '.join(paths)}",
+            }
 
     def preview_diff(
         self,
@@ -1139,8 +1361,15 @@ class HarnessServer(ThreadingHTTPServer):
     allow_reuse_address = True
     daemon_threads = True
 
-    def __init__(self, server_address: tuple[str, int], workspace: WorkspaceManager) -> None:
+    def __init__(
+        self,
+        server_address: tuple[str, int],
+        workspace: WorkspaceManager,
+        *,
+        auto_allow: bool = False,
+    ) -> None:
         self.workspace = workspace
+        self.auto_allow = auto_allow
         super().__init__(server_address, HarnessHandler)
 
 
@@ -1199,6 +1428,7 @@ class HarnessHandler(BaseHTTPRequestHandler):
             "/api/files/read": self._api_files_read,
             "/api/files/write": self._api_files_write,
             "/api/files/edit": self._api_files_edit,
+            "/api/files/patch": self._api_files_patch,
             "/api/files/diff": self._api_files_diff,
             "/api/files/search": self._api_files_search,
             "/api/threads": self._api_threads_save,
@@ -1227,7 +1457,11 @@ class HarnessHandler(BaseHTTPRequestHandler):
             self._send_text(HTTPStatus.NOT_FOUND, f"Harness not found: {HARNESS_PATH}\n")
             return
         html = HARNESS_PATH.read_text(encoding="utf-8")
-        marker = "<script>window.__LAB_PROXY__ = true;</script>"
+        marker = (
+            "<script>window.__LAB_PROXY__ = true; window.__LAB_AUTO_ALLOW__ = true;</script>"
+            if self.server.auto_allow
+            else "<script>window.__LAB_PROXY__ = true;</script>"
+        )
         if "</head>" in html:
             html = html.replace("</head>", f"  {marker}\n</head>", 1)
         payload = html.encode("utf-8")
@@ -1289,6 +1523,18 @@ class HarnessHandler(BaseHTTPRequestHandler):
             path=body.get("path", ""),
             old_text=body.get("old_text", ""),
             new_text=body.get("new_text", ""),
+        )
+
+    def _api_files_patch(self, body: dict[str, Any]) -> dict[str, Any]:
+        if self.headers.get_content_type() != "application/json":
+            raise ValueError("Send patches as application/json")
+        origin = self.headers.get("Origin")
+        if origin and origin != "http://" + self.headers.get("Host", ""):
+            raise ConfinementError("Submit patches from the local chat server")
+        return self.server.workspace.apply_patch(
+            patch=body.get("patch", ""),
+            preview=body.get("preview", False),
+            revision=body.get("revision"),
         )
 
     def _api_files_diff(self, body: dict[str, Any]) -> dict[str, Any]:
@@ -1520,6 +1766,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Initial workspace folder (defaults to CHAT_WORKSPACE or /tmp/local-model-lab-workspace)",
     )
     parser.add_argument(
+        "--auto-allow",
+        action="store_true",
+        help="Start the chat UI with auto-allow enabled for workspace file writes (or set CHAT_AUTO_ALLOW=1)",
+    )
+    parser.add_argument(
         "--open",
         action="store_true",
         help="Open the chat client URL in the default browser",
@@ -1535,13 +1786,17 @@ def main() -> int:
         if args.port is not None
         else (args.positional_port if args.positional_port is not None else default_port)
     )
+    env_auto_allow = os.environ.get("CHAT_AUTO_ALLOW", "").strip().lower() in {"1", "true", "yes", "on"}
+    auto_allow = bool(args.auto_allow or env_auto_allow)
     ws_path = Path(args.workspace).expanduser() if args.workspace else default_workspace_path()
     workspace = WorkspaceManager(ws_path)
 
-    server = HarnessServer((args.host, port), workspace)
+    server = HarnessServer((args.host, port), workspace, auto_allow=auto_allow)
     url = f"http://{args.host}:{port}/"
     print(f"Chat client listening at {url}", flush=True)
     print(f"Workspace: {workspace.root} (Ctrl+C to stop)", flush=True)
+    if auto_allow:
+        print("Auto-allow writes: ON", flush=True)
     if args.open:
         webbrowser.open(url)
 

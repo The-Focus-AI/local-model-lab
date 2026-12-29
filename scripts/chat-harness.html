@@ -44,6 +44,26 @@
       flex-direction: column;
     }
 
+    .chat-launch {
+      margin: auto;
+      width: min(460px, calc(100% - 32px));
+      max-height: calc(100% - 32px);
+      overflow: auto;
+      padding: 24px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--panel);
+      line-height: 1.5;
+    }
+    .chat-launch h1 { margin: 0; font-size: 21px; }
+    .chat-launch pre {
+      padding: 12px;
+      border-radius: 6px;
+      background: var(--code-bg);
+      font-family: var(--mono);
+    }
+    .chat-launch a { color: var(--accent); overflow-wrap: anywhere; }
+
     button, input, select, textarea {
       font-family: inherit;
       font-size: 13px;
@@ -111,6 +131,21 @@
     button.chip.active {
       border-color: var(--accent);
       background: var(--accent-dim);
+    }
+    select.chip-select {
+      font-size: 12px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    select.chip-select:disabled {
+      opacity: 0.48;
+      cursor: not-allowed;
+    }
+    select.chip-select.warn {
+      border-color: var(--warn);
+      background: rgba(210, 153, 34, 0.16);
+      color: #f0c674;
     }
 
     /* ---- Top Bar ---- */
@@ -499,6 +534,22 @@
       color: var(--text);
       font-size: 12px;
       word-break: break-all;
+    }
+    .preset-groups {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .preset-group {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .preset-group-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
     }
     .preset-row {
       display: flex;
@@ -979,6 +1030,10 @@
     <button id="refreshBtn" type="button">Refresh</button>
     <button id="workspaceToggleBtn" class="chip" type="button" title="Toggle workspace sidebar">Workspace</button>
     <button id="filesModeBtn" class="chip" type="button" title="Cycle file tools mode (Off / Read / Read + Write)">Files: Read + Write</button>
+    <select id="autoAllowSelect" class="chip-select" title="Workspace file write approval mode (write_file, edit_file, apply_patch)">
+      <option value="confirm">Writes: Confirm</option>
+      <option value="auto">Writes: Auto-allow</option>
+    </select>
     <button id="settingsBtn" type="button">Settings</button>
     <span id="memBadge" class="status-pill" style="display:none;"></span>
     <span id="toastInline" class="toast-inline"></span>
@@ -1048,7 +1103,7 @@
           </div>
           <div class="input-row">
             <textarea id="promptInput" placeholder="Message the model or ask the coding agent to build in your workspace... (Enter to send, Shift+Enter for newline)"></textarea>
-            <input id="imageInput" type="file" accept="image/*" style="display:none;" />
+            <input id="imageInput" type="file" accept="image/*" style="position:fixed;left:-9999px;width:1px;height:1px;opacity:0;" />
             <select id="effortSelect" class="effort-select" title="Reasoning effort">
               <option value="">Effort: default</option>
               <option value="none">Effort: none</option>
@@ -1080,15 +1135,9 @@
           <label for="cfgApiKey">Bearer API key (optional, sent to OpenAI-compatible servers)</label>
           <input id="cfgApiKey" type="password" placeholder="sk-..." autocomplete="off" />
         </div>
-        <div class="form-row">
-          <div class="form-field">
-            <label for="cfgTemp">Temperature (blank = server default)</label>
-            <input id="cfgTemp" type="number" min="0" max="2" step="0.1" placeholder="0.6" />
-          </div>
-          <div class="form-field">
-            <label for="cfgMaxTokens">Max tokens (0 or blank = server default)</label>
-            <input id="cfgMaxTokens" type="number" min="0" max="131072" step="256" placeholder="8192" />
-          </div>
+        <div class="form-field">
+          <label for="cfgTemp">Temperature (blank = server default)</label>
+          <input id="cfgTemp" type="number" min="0" max="2" step="0.1" placeholder="0.6" />
         </div>
         <div class="form-row">
           <div class="form-field">
@@ -1102,7 +1151,7 @@
           <div class="form-field" style="justify-content:flex-end;">
             <label class="check-row" style="color:var(--text);padding-bottom:6px;">
               <input id="cfgConfirmWrites" type="checkbox" />
-              Confirm before writes/edits
+              Confirm file changes
             </label>
           </div>
         </div>
@@ -1118,6 +1167,15 @@
     </div>
   </div>
 
+  <template id="chatLaunch">
+    <main class="chat-launch">
+      <h1>Open Local Model Lab</h1>
+      <p>Chat and workspace tools need the local server. Run this command from the project directory.</p>
+      <pre><code>mise run chat</code></pre>
+      <a href="http://127.0.0.1:8088/">Open chat at http://127.0.0.1:8088/</a>
+    </main>
+  </template>
+
   <script>
     const STORAGE_KEY = "lab.chatClient.v2";
 
@@ -1125,7 +1183,6 @@
       extraUrls: "",
       apiKey: "",
       temperature: "0.6",
-      maxTokens: "8192",
       systemPrompt: "",
       effort: "",
       filesMode: "read+write",
@@ -1135,12 +1192,22 @@
     };
 
     function loadCfg() {
+      let cfg = { ...DEFAULT_CFG };
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
-        return raw ? { ...DEFAULT_CFG, ...JSON.parse(raw) } : { ...DEFAULT_CFG };
-      } catch (_) {
-        return { ...DEFAULT_CFG };
+        if (raw) cfg = { ...DEFAULT_CFG, ...JSON.parse(raw) };
+      } catch (_) {}
+      delete cfg.maxTokens;
+      if (window.__LAB_AUTO_ALLOW__ === true) {
+        cfg.confirmWrites = false;
+      } else {
+        try {
+          const params = new URLSearchParams(window.location?.search || "");
+          const param = (params.get("auto_allow") ?? params.get("autoallow") ?? "").toLowerCase();
+          if (param === "1" || param === "true") cfg.confirmWrites = false;
+        } catch (_) {}
       }
+      return cfg;
     }
 
     function saveCfg() {
@@ -1149,26 +1216,77 @@
       } catch (_) {}
     }
 
-    const PRESETS = [
+    const PRESET_GROUPS = [
       {
-        label: "Markdown & Table",
-        prompt: "Compare B-trees and LSM-trees for a write-heavy workload. Include a Markdown comparison table and a concise Python pseudocode example.",
+        title: "Quick Checks",
+        items: [
+          {
+            label: "Markdown & Table",
+            prompt: "Compare B-trees and LSM-trees for a write-heavy workload. Include a Markdown comparison table and a concise Python pseudocode example.",
+          },
+          {
+            label: "Reasoning (17×23)",
+            prompt: "What is 17 * 23? Show your step-by-step calculation.",
+          },
+          {
+            label: "Short Chat",
+            prompt: "Name three primary colors, comma separated.",
+          },
+        ],
       },
       {
-        label: "Reasoning (17×23)",
-        prompt: "What is 17 * 23? Show your step-by-step calculation.",
+        title: "Coding & Agentic",
+        items: [
+          {
+            label: "Python CLI (todo.py)",
+            prompt: "Create a clean, tested Python CLI script `todo.py` in the workspace using only the standard library (add, list, done subcommands backed by a JSON file) along with `test_todo.py`. Inspect the workspace first and keep edits concise.",
+          },
+          {
+            label: "Multi-File Expr Parser",
+            prompt: "Create a Python package `expr/` in the workspace with `lexer.py`, `parser.py` (recursive-descent supporting `+`, `-`, `*`, `/`, `^`, parentheses, unary minus, and variables), `eval.py`, and `test_expr.py` using `unittest`. Do not use `eval()`.",
+          },
+          {
+            label: "O(1) LRU Cache",
+            prompt: "Implement an O(1) `LRUCache` in `lru.py` from scratch using a dict and a doubly-linked list (no `OrderedDict` or `functools.lru_cache`), plus `test_lru.py` covering capacity 0/1, eviction order, and `put` updates.",
+          },
+          {
+            label: "Refactor & Bug Hunt",
+            prompt: "Inspect the workspace with `list_files` and `search_files`. If `todo.py` exists, refactor its storage to a versioned JSON object `{\"version\": 1, \"items\": [...]}` with automatic v0 migration using `edit_file`, and update `test_todo.py`. Otherwise create `cart.py` (shopping cart with coupons, tax, and quantity updates) and `test_cart.py` with thorough edge-case tests.",
+          },
+          {
+            label: "HTML Pomodoro",
+            prompt: "Build a self-contained interactive `demo.html` in the workspace (a clean dark-mode Pomodoro & focus timer with CSS and vanilla JS) so I can open it via Preview.",
+          },
+        ],
       },
       {
-        label: "Short Chat",
-        prompt: "Name three primary colors, comma separated.",
-      },
-      {
-        label: "Coding: Python CLI",
-        prompt: "Create a clean, tested Python CLI script `todo.py` in the workspace using only the standard library (add, list, done subcommands backed by a JSON file) along with `test_todo.py`. Inspect the workspace first and keep edits concise.",
-      },
-      {
-        label: "Coding: HTML Demo",
-        prompt: "Build a self-contained interactive `demo.html` in the workspace (a clean dark-mode Pomodoro & focus timer with CSS and vanilla JS) so I can open it via Preview.",
+        title: "Canvas, SVG & Three.js (Preview)",
+        items: [
+          {
+            label: "Canvas: Game of Life",
+            prompt: "Build a self-contained `life.html` in the workspace using HTML5 Canvas for Conway's Game of Life: click/drag to draw cells, Play/Pause, Step, Clear, Randomize, speed slider, wrap-around toggle, and pattern presets (Glider, Pulsar, Gosper Glider Gun) so I can open it via Preview.",
+          },
+          {
+            label: "Canvas: Sort Visualizer",
+            prompt: "Build a self-contained `sort_viz.html` in the workspace with an HTML5 Canvas array bar visualizer, Play/Pause, Step, Speed and Array Size sliders, and Quicksort, Mergesort, and Heapsort with live comparison and swap counters.",
+          },
+          {
+            label: "SVG: Floorplan Draft",
+            prompt: "Build a self-contained `floorplan.html` in the workspace that renders a crisp architectural SVG floorplan of a studio apartment on a drafting grid: walls with thickness, door swing arcs, furniture blocks, dimension lines with arrows/callouts, layer visibility toggles (Grid, Dimensions, Furniture), and a Download SVG button.",
+          },
+          {
+            label: "SVG: Meshing Gears",
+            prompt: "Build a self-contained `gears.html` in the workspace that procedurally generates and animates two meshing SVG spur gears with sliders for driver/driven tooth counts, module size, RPM, and a toggle for pitch circles and tooth-contact markers.",
+          },
+          {
+            label: "Three.js: Solar System",
+            prompt: "Build a self-contained `solar_3d.html` in the workspace using Three.js via ESM importmap (`https://unpkg.com/three@0.170.0/build/three.module.js` and `OrbitControls` from `three/addons/controls/OrbitControls.js`). Include a glowing sun, 6 orbiting planets with axial tilt, Saturn's rings, orbit rings, starfield, time-speed slider, and clickable planet camera focus.",
+          },
+          {
+            label: "Three.js: 3D Terrain",
+            prompt: "Build a self-contained `terrain_3d.html` in the workspace using Three.js via ESM importmap (`https://unpkg.com/three@0.170.0/build/three.module.js` and `OrbitControls`). Generate a procedural 3D low-poly island terrain with vertex height coloring, translucent water plane, directional sun lighting, and sliders for Seed, Roughness, Water Level, plus a Wireframe toggle.",
+          },
+        ],
       },
     ];
 
@@ -1207,6 +1325,7 @@
       refreshBtn: $("refreshBtn"),
       workspaceToggleBtn: $("workspaceToggleBtn"),
       filesModeBtn: $("filesModeBtn"),
+      autoAllowSelect: $("autoAllowSelect"),
       settingsBtn: $("settingsBtn"),
       memBadge: $("memBadge"),
       toastInline: $("toastInline"),
@@ -1251,7 +1370,6 @@
       cfgExtraUrls: $("cfgExtraUrls"),
       cfgApiKey: $("cfgApiKey"),
       cfgTemp: $("cfgTemp"),
-      cfgMaxTokens: $("cfgMaxTokens"),
       cfgFilesMode: $("cfgFilesMode"),
       cfgConfirmWrites: $("cfgConfirmWrites"),
       cfgSystemPrompt: $("cfgSystemPrompt"),
@@ -1687,16 +1805,18 @@
       }
     }
 
-    async function openFileInDrawer(relPath) {
+    async function openFileInDrawer(relPath, refresh = false) {
       try {
         const data = await apiJson("/api/files/read", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ path: relPath }),
         });
+        if (refresh && (state.openFilePath !== relPath || els.fileEditor.value !== els.fileEditor.defaultValue)) return;
         state.openFilePath = data.path;
         els.fileDrawerTitle.textContent = data.path;
         els.fileEditor.value = data.content || "";
+        els.fileEditor.defaultValue = els.fileEditor.value;
         els.fileDrawer.classList.add("open");
         const isPreviewable = /\.(html?|svg|png|jpe?g|webp|gif)$/i.test(data.path);
         if (isPreviewable) {
@@ -1858,12 +1978,37 @@
       els.filesModeBtn.classList.toggle("active", state.cfg.filesMode !== "off");
     }
 
+    function updateAutoAllowChip() {
+      if (!els.autoAllowSelect) return;
+      const auto = !state.cfg.confirmWrites;
+      const writable = state.cfg.filesMode === "read+write";
+      els.autoAllowSelect.value = auto ? "auto" : "confirm";
+      els.autoAllowSelect.disabled = !writable;
+      els.autoAllowSelect.classList?.toggle("warn", auto && writable);
+      els.autoAllowSelect.title = writable
+        ? "Workspace file write approval mode (write_file, edit_file, apply_patch)"
+        : "Switch Files mode to Read + Write to enable file writes";
+    }
+
+    function setAutoAllow(enabled, { silent = false } = {}) {
+      const on = Boolean(enabled);
+      state.cfg.confirmWrites = !on;
+      saveCfg();
+      updateAutoAllowChip();
+      if (!state.history.length) renderEmptyState();
+      if (on) allowAllPendingApprovals();
+      if (!silent) {
+        showToast(on ? "Auto-allow writes: ON" : "Auto-allow writes: OFF (confirming file changes)");
+      }
+    }
+
     function cycleFilesMode() {
       const order = ["read+write", "read", "off"];
       const next = order[(order.indexOf(state.cfg.filesMode) + 1) % order.length];
       state.cfg.filesMode = next;
       saveCfg();
       updateFilesModeChip();
+      updateAutoAllowChip();
       renderEmptyState();
     }
 
@@ -1892,10 +2037,16 @@
       if (m && m.vision) caps.push("vision");
       if (m && m.n_ctx) caps.push(`${Math.round(m.n_ctx / 1024)}K ctx`);
       caps.push("tools: " + state.cfg.filesMode);
+      if (state.cfg.filesMode === "read+write" && !state.cfg.confirmWrites) {
+        caps.push("auto-allow writes");
+      }
 
       els.messages.innerHTML = "";
       const box = document.createElement("div");
       box.className = "empty-state";
+      const writeHint = state.cfg.confirmWrites
+        ? "Pick a preset or send a prompt. Coding-agent file writes ask for confirmation by default and stay confined inside the active workspace."
+        : "Pick a preset or send a prompt. Coding-agent file writes are auto-allowed inside the active workspace.";
       box.innerHTML =
         "<h2>Local Model Lab — Ready</h2>" +
         '<div class="empty-grid">' +
@@ -1903,21 +2054,36 @@
           '<div class="empty-kv"><strong>Workspace</strong><code>' + escapeHtml(wsPath) + "</code></div>" +
           '<div class="empty-kv"><strong>Capabilities</strong><code>' + escapeHtml(caps.join(" · ")) + "</code></div>" +
         "</div>" +
-        '<div style="font-size:12.5px;color:var(--muted);">Pick a preset or send a prompt. Coding-agent file writes ask for confirmation by default and stay confined inside the active workspace.</div>' +
-        '<div class="preset-row" id="presetRow"></div>';
+        '<div style="font-size:12.5px;color:var(--muted);">' + escapeHtml(writeHint) + "</div>" +
+        '<div class="preset-groups" id="presetGroups"></div>';
 
-      const row = box.querySelector("#presetRow");
-      for (const p of PRESETS) {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "chip";
-        btn.textContent = p.label;
-        btn.addEventListener("click", () => {
-          els.promptInput.value = p.prompt;
-          autosizeComposer();
-          els.promptInput.focus();
-        });
-        row.appendChild(btn);
+      const groupsEl = box.querySelector("#presetGroups");
+      for (const group of PRESET_GROUPS) {
+        const groupEl = document.createElement("div");
+        groupEl.className = "preset-group";
+
+        const labelEl = document.createElement("div");
+        labelEl.className = "preset-group-label";
+        labelEl.textContent = group.title;
+        groupEl.appendChild(labelEl);
+
+        const row = document.createElement("div");
+        row.className = "preset-row";
+        for (const p of group.items) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "chip";
+          btn.textContent = p.label;
+          btn.title = p.prompt;
+          btn.addEventListener("click", () => {
+            els.promptInput.value = p.prompt;
+            autosizeComposer();
+            els.promptInput.focus();
+          });
+          row.appendChild(btn);
+        }
+        groupEl.appendChild(row);
+        groupsEl.appendChild(groupEl);
       }
       els.messages.appendChild(box);
     }
@@ -1936,7 +2102,11 @@
     function formatTurnMetrics(turn, modelInfo) {
       const m = turn.metrics || {};
       const parts = [];
-      if (m.ttftMs != null) parts.push(`TTFT ${m.ttftMs.toFixed(0)} ms`);
+      if (m.ttftMs != null) parts.push(`${turn.rounds > 1 ? "last round " : ""}TTFT ${m.ttftMs.toFixed(0)} ms`);
+      if (Number.isFinite(m.cachedTokens) && m.promptTokens > 0) {
+        const pct = Math.round(100 * m.cachedTokens / m.promptTokens);
+        parts.push(`cached ${m.cachedTokens}/${m.promptTokens} (${pct}%)`);
+      }
       if (m.decodeTps != null) parts.push(`decode ${m.decodeTps.toFixed(1)} tok/s`);
       if (m.prefillTps != null) parts.push(`prefill ${m.prefillTps.toFixed(0)} tok/s`);
       if (m.acceptance != null) parts.push(`spec acc ${(m.acceptance * 100).toFixed(1)}%`);
@@ -2091,14 +2261,14 @@
         return {
           path: raw.path ? String(raw.path) : "",
           query: raw.query ? String(raw.query) : "",
-          preview: raw.content != null ? String(raw.content) : (raw.new_text != null ? String(raw.new_text) : JSON.stringify(raw, null, 2)),
+          preview: String(raw.patch ?? raw.content ?? raw.new_text ?? JSON.stringify(raw, null, 2)),
           charCount: JSON.stringify(raw).length,
         };
       }
       const s = String(raw || "");
       const pathMatch = s.match(/"path"\s*:\s*"((?:\\.|[^"\\])*)"?/);
       const queryMatch = s.match(/"query"\s*:\s*"((?:\\.|[^"\\])*)"?/);
-      const contentMatch = s.match(/"(?:content|new_text)"\s*:\s*"([\s\S]*)$/);
+      const contentMatch = s.match(/"(?:content|new_text|patch)"\s*:\s*"([\s\S]*)$/);
       let preview = "";
       if (contentMatch) {
         let body = contentMatch[1];
@@ -2128,6 +2298,9 @@
         const inPath = args.path && args.path !== "." ? ` in ${args.path}` : "";
         return `search_files "${args.query}"${inPath}`;
       }
+      if (tc.name === "apply_patch" && tc.paths?.length) {
+        return `apply_patch ${tc.paths.length === 1 ? tc.paths[0] : tc.paths.length + " files"}`;
+      }
       if (args.path) return `${tc.name} ${args.path}`;
       return tc.name;
     }
@@ -2154,6 +2327,9 @@
         label = `Thinking… (${turn.thinking.length} chars)`;
       } else if (visibleContent) {
         label = "Streaming reply…";
+      } else if (turn.waitStartMs != null) {
+        const elapsedS = Math.max(0, (performance.now() - turn.waitStartMs) / 1000);
+        label = `Waiting for first token… ${elapsedS.toFixed(1)}s`;
       }
       ui.activityEl.textContent = label;
       ui.activityEl.style.display = "inline-flex";
@@ -2223,7 +2399,9 @@
 
     function renderToolCards(ui, tools, streamingTools) {
       const container = ui.toolList;
-      const allTools = [...(tools || []), ...(streamingTools || [])];
+      const seenKeys = new Set((tools || []).map((tc) => tc.uid || tc.id));
+      const activeStreaming = (streamingTools || []).filter((tc) => !seenKeys.has(tc.uid || tc.id));
+      const allTools = [...(tools || []), ...activeStreaming];
       if (!allTools.length) {
         container.style.display = "none";
         container.innerHTML = "";
@@ -2297,7 +2475,13 @@
           const bar = document.createElement("div");
           bar.className = "tool-approval";
           const msg = document.createElement("span");
-          msg.textContent = `Approve ${tc.name} on ${tc.args && tc.args.path ? tc.args.path : "workspace"}?`;
+          if (tc.name === "apply_patch") {
+            const count = tc.paths.length;
+            const deleted = tc.deleted?.length || 0;
+            msg.textContent = `Apply patch to ${count} file${count === 1 ? "" : "s"}${deleted ? ` (deleting ${deleted})` : ""}?`;
+          } else {
+            msg.textContent = `Approve ${tc.name} on ${tc.args && tc.args.path ? tc.args.path : "workspace"}?`;
+          }
           const allowBtn = document.createElement("button");
           allowBtn.type = "button";
           allowBtn.className = "primary";
@@ -2325,7 +2509,9 @@
         if (tc.diffPreview) {
           entry.body.appendChild(buildToolSection("Diff Preview", tc.diffPreview, true));
         }
-        entry.body.appendChild(buildToolSection("Arguments", JSON.stringify(tc.args || {}, null, 2), false));
+        if (tc.name !== "apply_patch" || !tc.diffPreview) {
+          entry.body.appendChild(buildToolSection("Arguments", JSON.stringify(tc.args || {}, null, 2), false));
+        }
         if (tc.result) {
           entry.body.appendChild(buildToolSection("Result", tc.result, false));
         }
@@ -2464,6 +2650,25 @@
             },
           }
         );
+        if (state.workspace?.supports_patch === true) {
+          tools.push({
+            type: "function",
+            function: {
+              name: "apply_patch",
+              description: "Apply a unified diff with one or more hunks across workspace files. Use for coordinated edits. Renames and binary files are unsupported.",
+              parameters: {
+                type: "object",
+                properties: {
+                  patch: {
+                    type: "string",
+                    description: "Plain unified diff. For each file, start with --- a/path and +++ b/path on separate lines. Use /dev/null on the missing side for creation or deletion. Begin each hunk with @@ -oldLine,count +newLine,count @@. Prefix context with a space, removals with - and additions with +.",
+                  },
+                },
+                required: ["patch"],
+              },
+            },
+          });
+        }
       }
       return tools;
     }
@@ -2482,6 +2687,13 @@
       if (resolver) {
         state.approvals.delete(tcId);
         resolver(decision);
+      }
+    }
+
+    function allowAllPendingApprovals() {
+      for (const [tcId, resolver] of state.approvals.entries()) {
+        state.approvals.delete(tcId);
+        resolver("allow");
       }
     }
 
@@ -2536,45 +2748,58 @@
           return data.text || "(no matches)";
         }
 
-        if (name === "write_file" || name === "edit_file") {
+        const isPatch = name === "apply_patch";
+        if (name === "write_file" || name === "edit_file" || isPatch) {
           if (state.cfg.filesMode !== "read+write") {
             tc.status = "declined";
             return "Error: file writing is disabled.";
           }
+          if (isPatch && state.workspace?.supports_patch !== true) {
+            tc.status = "failed";
+            return "Error: this workspace server does not support apply_patch.";
+          }
 
+          const endpoint = isPatch ? "/api/files/patch" : name === "write_file" ? "/api/files/write" : "/api/files/edit";
+          // Only the server's preview may supply the revision used for an approved patch.
+          const payload = isPatch
+            ? { patch: args.patch, preview: false }
+            : name === "write_file"
+              ? { path: args.path || "", content: String(args.content ?? "") }
+              : { path: args.path || "", old_text: String(args.old_text ?? ""), new_text: String(args.new_text ?? "") };
           if (state.cfg.confirmWrites) {
-            try {
-              const previewPayload = name === "write_file"
-                ? { path: args.path || "", content: String(args.content ?? "") }
-                : { path: args.path || "", old_text: String(args.old_text ?? ""), new_text: String(args.new_text ?? "") };
-              const diffRes = await apiJson("/api/files/diff", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(previewPayload),
-              });
-              tc.diffPreview = diffRes.diff || "";
-            } catch (err) {
-              tc.status = "failed";
-              return "Error: " + err.message;
+            const preview = await apiJson(isPatch ? endpoint : "/api/files/diff", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(isPatch ? { patch: args.patch, preview: true } : payload),
+            });
+            tc.diffPreview = preview.diff || "";
+            if (isPatch) {
+              if (!preview.revision || !preview.paths?.length || !tc.diffPreview) {
+                throw new Error("Incomplete patch preview. No changes applied.");
+              }
+              payload.revision = preview.revision;
+              tc.paths = preview.paths;
+              tc.deleted = preview.deleted;
             }
 
-            const decision = await requestApproval(tc, ui, turn);
+            const decision = state.stopped ? "deny" : await requestApproval(tc, ui, turn);
             if (decision === "always") {
               state.cfg.confirmWrites = false;
               saveCfg();
+              updateAutoAllowChip();
+              allowAllPendingApprovals();
             } else if (decision !== "allow") {
               tc.status = "declined";
               return state.stopped ? "Cancelled by user." : "The user declined this write.";
             }
           }
 
+          if (state.stopped || state.cfg.filesMode !== "read+write") {
+            tc.status = "declined";
+            return state.stopped ? "Cancelled by user." : "Error: file writing is disabled.";
+          }
           tc.status = "running";
           updateAssistantCard(ui, turn, true);
-
-          const endpoint = name === "write_file" ? "/api/files/write" : "/api/files/edit";
-          const payload = name === "write_file"
-            ? { path: args.path || "", content: String(args.content ?? "") }
-            : { path: args.path || "", old_text: String(args.old_text ?? ""), new_text: String(args.new_text ?? "") };
 
           const res = await apiJson(endpoint, {
             method: "POST",
@@ -2582,10 +2807,21 @@
             body: JSON.stringify(payload),
           });
           if (res.diff && !tc.diffPreview) tc.diffPreview = res.diff;
+          if (isPatch) {
+            tc.paths = res.paths;
+            tc.deleted = res.deleted;
+          }
           tc.status = "done";
           await loadFileList();
-          if (state.openFilePath && res.path === state.openFilePath) {
-            openFileInDrawer(state.openFilePath);
+          const openPath = state.openFilePath;
+          if (openPath && (res.path === openPath || res.paths?.includes(openPath))) {
+            if (els.fileEditor.value !== els.fileEditor.defaultValue) {
+              showToast("The file changed on disk. Your unsaved edits are still open.");
+            } else if (res.deleted?.includes(openPath)) {
+              els.fileCloseBtn.click();
+            } else {
+              await openFileInDrawer(openPath, true);
+            }
           }
           return res.summary || "Done";
         }
@@ -2600,16 +2836,38 @@
 
     /* ---------- Conversation -> API Messages ---------- */
 
-    function buildApiMessages(kind, hasTools) {
+    // Qwen4 renders prior reasoning inside the cached prefix. Keep the original
+    // round boundaries in memory only. Never forward them to another server.
+    const toolHistory = new WeakMap();
+
+    function localQwenKey(model) {
+      const { kind, url } = model.endpoint;
+      if (kind !== "openai" || model.id !== "qwen4-35b-a3b-llamacpp" ||
+          !/^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\]):\d+\/?$/i.test(url)) return null;
+      return modelKey(url, model.id);
+    }
+
+    function rememberToolRound(model, entry, thinking) {
+      const key = localQwenKey(model);
+      if (key && thinking) toolHistory.set(entry, { key, thinking });
+    }
+
+    function buildApiMessages(model, hasTools) {
+      const kind = model.endpoint.kind;
+      const key = hasTools && localQwenKey(model);
       const msgs = [];
       const sysParts = [];
       if (state.cfg.systemPrompt.trim()) {
         sysParts.push(state.cfg.systemPrompt.trim());
       }
       if (hasTools && state.workspace) {
-        const writeNote = state.cfg.filesMode === "read+write"
-          ? " and write_file / edit_file (prefer edit_file for targeted edits to existing files)"
-          : "";
+        let writeNote = "";
+        if (state.cfg.filesMode === "read+write") {
+          writeNote = ", write_file and edit_file (one exact replacement)";
+          if (state.workspace.supports_patch === true) {
+            writeNote += ", and apply_patch (prefer a single unified diff for multiple edits or files)";
+          }
+        }
         sysParts.push(
           `You have confined workspace file tools operating inside: ${state.workspace.path}. Available tools: list_directory, read_file, search_files (ripgrep)${writeNote}. Always use relative paths (e.g. "." or "main.py").`
         );
@@ -2627,6 +2885,8 @@
           if (Array.isArray(item.roundLog) && item.roundLog.length) {
             for (const rnd of item.roundLog) {
               const aMsg = { role: "assistant", content: rnd.content || "" };
+              const saved = key && toolHistory.get(rnd);
+              if (saved && saved.key === key) aMsg.reasoning_content = saved.thinking;
               if (rnd.tool_calls && rnd.tool_calls.length) {
                 if (kind === "ollama") {
                   aMsg.tool_calls = rnd.tool_calls.map((tc) => ({
@@ -2684,10 +2944,6 @@
       if (state.cfg.temperature !== "" && Number.isFinite(temp)) {
         body.temperature = temp;
       }
-      const maxTok = Number(state.cfg.maxTokens);
-      if (Number.isFinite(maxTok) && maxTok > 0) {
-        body.max_tokens = maxTok;
-      }
       if (els.effortSelect.value && !state.noEffortModels.has(modelInfo.key)) {
         body.reasoning_effort = els.effortSelect.value;
       }
@@ -2709,6 +2965,20 @@
 
       if (!res.ok) {
         const errText = await res.text();
+        // On a full context, retry once with the same compact history that
+        // clients without per-round reasoning use. No new tool has executed.
+        if (localQwenKey(modelInfo) && [400, 413, 422].includes(res.status) &&
+            /exceeds the available context size|exceed_context_size_error/i.test(errText) &&
+            apiMsgs.some(msg => msg.reasoning_content)) {
+          const key = localQwenKey(modelInfo);
+          for (const turn of state.history) {
+            for (const entry of turn.roundLog || []) {
+              if (toolHistory.get(entry)?.key === key) toolHistory.delete(entry);
+            }
+          }
+          const compact = apiMsgs.map(({ reasoning_content, ...msg }) => msg);
+          return streamOpenAIRound(modelInfo, compact, tools, roundState, onTick);
+        }
         if ((res.status === 400 || res.status === 422) && body.stream_options && /stream_options/i.test(errText)) {
           state.noStreamOptsUrls.add(base);
           return streamOpenAIRound(modelInfo, apiMsgs, tools, roundState, onTick);
@@ -2802,10 +3072,7 @@
       if (state.cfg.temperature !== "" && Number.isFinite(temp)) {
         options.temperature = temp;
       }
-      const maxTok = Number(state.cfg.maxTokens);
-      if (Number.isFinite(maxTok) && maxTok > 0) {
-        options.num_predict = maxTok;
-      }
+      options.num_predict = -1;
       if (Object.keys(options).length) body.options = options;
       if (tools && tools.length) body.tools = tools;
 
@@ -2880,7 +3147,7 @@
     function computeMetrics(t0, roundState, totalCompletionTokens) {
       const now = performance.now();
       const wallS = (now - t0) / 1000;
-      const ttftMs = roundState.tFirst != null ? (roundState.tFirst - t0) : null;
+      const ttftMs = roundState.tFirst != null ? (roundState.tFirst - roundState.started) : null;
       const decodeWin = roundState.tFirst != null ? Math.max((now - roundState.tFirst) / 1000, 1e-4) : null;
       const compToks = roundState.usage.completion_tokens ?? roundState.chunks;
       const decodeTps = roundState.timings.predicted_per_second
@@ -2895,6 +3162,7 @@
         prefillTps,
         acceptance,
         promptTokens: roundState.usage.prompt_tokens ?? null,
+        cachedTokens: roundState.usage.prompt_tokens_details?.cached_tokens ?? roundState.timings.cache_n ?? null,
         completionTokens: totalCompletionTokens || roundState.usage.completion_tokens || null,
         wallS,
         finishReason: roundState.finishReason,
@@ -2972,6 +3240,7 @@
 
           const roundState = {
             roundIndex: round,
+            started: performance.now(),
             tFirst: null,
             chunks: 0,
             thinking: "",
@@ -2984,22 +3253,55 @@
           };
 
           let renderPending = false;
+          let rafId = 0;
+          let waitTimerId = 0;
+          let roundStreaming = true;
+          turn.waitStartMs = performance.now();
+          const stopWaitTimer = () => {
+            if (waitTimerId) {
+              clearInterval(waitTimerId);
+              waitTimerId = 0;
+            }
+            turn.waitStartMs = null;
+          };
           const syncTurnFromRound = (streaming) => {
+            if (!streaming && rafId) {
+              cancelAnimationFrame(rafId);
+              rafId = 0;
+              renderPending = false;
+            }
+            if (roundState.tFirst !== null || !streaming) {
+              stopWaitTimer();
+            }
             turn.thinking = prefixThinking + roundState.thinking;
             turn.content = prefixContent + roundState.content;
-            turn.streamingTools = streaming ? roundState.streamingToolCalls : [];
-            const roundComp = roundState.usage.completion_tokens ?? 0;
+            turn.streamingTools = (streaming && roundStreaming) ? roundState.streamingToolCalls : [];
+            const roundComp = roundState.usage.completion_tokens ?? roundState.chunks;
             turn.metrics = computeMetrics(t0, roundState, totalCompletion + roundComp);
             updateAssistantCard(ui, turn, streaming);
             scrollIfNearBottom(false);
           };
 
+          updateActivityIndicator(ui, turn, true, "");
+          waitTimerId = setInterval(() => {
+            if (!roundStreaming || roundState.tFirst !== null || turn.waitStartMs == null) {
+              stopWaitTimer();
+              return;
+            }
+            const elapsedS = Math.max(0, (performance.now() - turn.waitStartMs) / 1000);
+            ui.activityEl.textContent = `Waiting for first token… ${elapsedS.toFixed(1)}s`;
+            ui.activityEl.style.display = "inline-flex";
+          }, 100);
+
           const onTick = () => {
+            if (!roundStreaming) return;
+            if (roundState.tFirst !== null) stopWaitTimer();
             if (!renderPending) {
               renderPending = true;
-              requestAnimationFrame(() => {
+              rafId = requestAnimationFrame(() => {
+                rafId = 0;
                 renderPending = false;
-                syncTurnFromRound(true);
+                if (roundStreaming) syncTurnFromRound(true);
               });
             }
           };
@@ -3009,7 +3311,7 @@
           const runner = m.endpoint.kind === "ollama" ? streamOllamaRound : streamOpenAIRound;
 
           try {
-            await runner(m, buildApiMessages(m.endpoint.kind, Boolean(tools)), tools, roundState, onTick);
+            await runner(m, buildApiMessages(m, Boolean(tools)), tools, roundState, onTick);
           } catch (err) {
             if (err.name === "AbortError" || state.stopped) throw err;
             if (tools && /tool|function/i.test(String(err.message || err))) {
@@ -3021,18 +3323,29 @@
               roundState.thinking = "";
               roundState.content = "";
               roundState.toolCalls = [];
-              await runner(m, buildApiMessages(m.endpoint.kind, false), null, roundState, onTick);
+              turn.waitStartMs = roundState.started = performance.now();
+              await runner(m, buildApiMessages(m, false), null, roundState, onTick);
             } else {
               throw err;
             }
+          } finally {
+            stopWaitTimer();
           }
 
-          totalCompletion += roundState.usage.completion_tokens ?? roundState.chunks;
+          roundStreaming = false;
+          if (rafId) {
+            cancelAnimationFrame(rafId);
+            rafId = 0;
+            renderPending = false;
+          }
+          roundState.streamingToolCalls = [];
+
           const calls = state.stopped ? [] : roundState.toolCalls;
           const roundEntry = {
             content: roundState.content,
             tool_calls: [],
           };
+          if (tools && !state.stopped) rememberToolRound(m, roundEntry, roundState.thinking);
           turn.roundLog.push(roundEntry);
 
           if (!calls.length) {
@@ -3051,6 +3364,7 @@
           }));
           turn.tools.push(...roundUiTools);
           syncTurnFromRound(false);
+          totalCompletion += roundState.usage.completion_tokens ?? roundState.chunks;
           updateAssistantCard(ui, turn, true);
           scrollIfNearBottom(false);
 
@@ -3123,7 +3437,6 @@
       els.cfgExtraUrls.value = state.cfg.extraUrls || "";
       els.cfgApiKey.value = state.cfg.apiKey || "";
       els.cfgTemp.value = state.cfg.temperature ?? "0.6";
-      els.cfgMaxTokens.value = state.cfg.maxTokens ?? "8192";
       els.cfgFilesMode.value = state.cfg.filesMode || "read+write";
       els.cfgConfirmWrites.checked = Boolean(state.cfg.confirmWrites);
       els.cfgSystemPrompt.value = state.cfg.systemPrompt || "";
@@ -3138,7 +3451,6 @@
       state.cfg.extraUrls = els.cfgExtraUrls.value.trim();
       state.cfg.apiKey = els.cfgApiKey.value;
       state.cfg.temperature = els.cfgTemp.value.trim();
-      state.cfg.maxTokens = els.cfgMaxTokens.value.trim();
       state.cfg.filesMode = els.cfgFilesMode.value;
       state.cfg.confirmWrites = els.cfgConfirmWrites.checked;
       state.cfg.systemPrompt = els.cfgSystemPrompt.value;
@@ -3146,6 +3458,8 @@
       state.noEffortModels.clear();
       saveCfg();
       updateFilesModeChip();
+      updateAutoAllowChip();
+      if (!state.cfg.confirmWrites) allowAllPendingApprovals();
       closeSettings();
       discoverServers({ manual: true });
     }
@@ -3176,6 +3490,7 @@
 
     els.workspaceToggleBtn.addEventListener("click", () => setSidebarOpen(!state.cfg.sidebarOpen));
     els.filesModeBtn.addEventListener("click", cycleFilesMode);
+    els.autoAllowSelect.addEventListener("change", () => setAutoAllow(els.autoAllowSelect.value === "auto"));
     els.settingsBtn.addEventListener("click", openSettings);
     els.settingsCloseX.addEventListener("click", closeSettings);
     els.settingsCancelBtn.addEventListener("click", closeSettings);
@@ -3261,11 +3576,14 @@
     els.fileSaveBtn.addEventListener("click", async () => {
       if (!state.openFilePath) return;
       try {
+        const path = state.openFilePath;
+        const content = els.fileEditor.value;
         const res = await apiJson("/api/files/write", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ path: state.openFilePath, content: els.fileEditor.value }),
+          body: JSON.stringify({ path, content }),
         });
+        if (state.openFilePath === path) els.fileEditor.defaultValue = content;
         showToast(res.summary);
         await loadFileList();
       } catch (err) {
@@ -3281,12 +3599,34 @@
       els.promptInput.focus();
     });
 
-    els.attachBtn.addEventListener("click", () => els.imageInput.click());
+    els.attachBtn.addEventListener("click", () => {
+      els.imageInput.value = "";
+      els.imageInput.click();
+    });
     els.clearAttachBtn.addEventListener("click", clearPendingImage);
     els.imageInput.addEventListener("change", () => {
       const f = els.imageInput.files && els.imageInput.files[0];
       if (f) attachImageFile(f);
+      els.imageInput.value = "";
     });
+
+    const composerEl = els.promptInput.closest(".composer");
+    if (composerEl) {
+      composerEl.addEventListener("dragover", (e) => {
+        if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files")) {
+          e.preventDefault();
+        }
+      });
+      composerEl.addEventListener("drop", (e) => {
+        const files = e.dataTransfer && e.dataTransfer.files;
+        if (!files || !files.length) return;
+        const img = Array.from(files).find((f) => f.type && f.type.startsWith("image/"));
+        if (img) {
+          e.preventDefault();
+          attachImageFile(img);
+        }
+      });
+    }
 
     els.promptInput.addEventListener("paste", (e) => {
       const items = e.clipboardData && e.clipboardData.items;
@@ -3322,18 +3662,22 @@
       }
     });
 
-    window.addEventListener("focus", () => {
-      if (Date.now() - state.lastDiscoverMs > 5000 && !state.busy) {
-        discoverServers();
-      }
-    });
-
     /* ---------- Boot ---------- */
-    setSidebarOpen(window.innerWidth > 860 ? state.cfg.sidebarOpen : false);
-    updateFilesModeChip();
-    renderEmptyState();
-    loadWorkspace();
-    discoverServers();
+    if (window.location.protocol === "file:") {
+      document.body.replaceChildren($("chatLaunch").content);
+    } else {
+      window.addEventListener("focus", () => {
+        if (Date.now() - state.lastDiscoverMs > 5000 && !state.busy) {
+          discoverServers();
+        }
+      });
+      setSidebarOpen(window.innerWidth > 860 ? state.cfg.sidebarOpen : false);
+      updateFilesModeChip();
+      updateAutoAllowChip();
+      renderEmptyState();
+      loadWorkspace();
+      discoverServers();
+    }
   </script>
 </body>
 </html>
